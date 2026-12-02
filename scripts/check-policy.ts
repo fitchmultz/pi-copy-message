@@ -275,7 +275,15 @@ function checkOverridePlugins(entry: Record<string, unknown>): void {
 }
 
 function isTestOverride(entry: Record<string, unknown>): boolean {
-  return Array.isArray(entry.files) && entry.files.some((f) => String(f).includes(".test."));
+  return (
+    Array.isArray(entry.files) &&
+    entry.files.length > 0 &&
+    entry.files.every((f) => isTestGlob(String(f)))
+  );
+}
+
+function isTestGlob(glob: string): boolean {
+  return glob.includes(".test.") || glob.includes(".spec.") || glob.includes("__tests__");
 }
 
 function checkTestOverride(entry: Record<string, unknown>): void {
