@@ -206,52 +206,52 @@ nodeTest(
 );
 
 nodeTest(
-  "check-policy rejects brace-alternated globs that mix test and production patterns",
+  "check-policy rejects brace-alternated and character-class globs that widen test overrides",
   () => {
     const scratch = mkdtempSync(join(tmpdir(), "pi-copy-brace-override-"));
     try {
       symlinkSync(join(repo, "scripts"), join(scratch, "scripts"), "dir");
-      const config = readLintConfig();
-      assert.ok(Array.isArray(config.overrides));
-      config.overrides.push({
-        files: ["**/{*.test.ts,*.ts}"],
-        rules: {
-          complexity: ["error", { max: 15, variant: "modified" }],
-          "max-depth": ["error", { max: 4 }],
-          "max-params": ["error", { max: 6 }],
-          "max-lines": "off",
-          "typescript/no-floating-promises": [
-            "error",
-            {
-              checkThenables: true,
-              ignoreIIFE: false,
-              ignoreVoid: false,
-              allowForKnownSafeCalls: [
-                {
-                  from: "package",
-                  package: "node:test",
-                  name: ["nodeTest", "nodeIt", "nodeDescribe", "nodeSuite"],
-                },
-              ],
-              allowForKnownSafePromises: [],
-            },
-          ],
-        },
-      });
+      const testRules = {
+        complexity: ["error", { max: 15, variant: "modified" }],
+        "max-depth": ["error", { max: 4 }],
+        "max-params": ["error", { max: 6 }],
+        "max-lines": "off",
+        "typescript/no-floating-promises": [
+          "error",
+          {
+            checkThenables: true,
+            ignoreIIFE: false,
+            ignoreVoid: false,
+            allowForKnownSafeCalls: [
+              {
+                from: "package",
+                package: "node:test",
+                name: ["nodeTest", "nodeIt", "nodeDescribe", "nodeSuite"],
+              },
+            ],
+            allowForKnownSafePromises: [],
+          },
+        ],
+      };
+      for (const glob of ["**/{*.test.ts,*.ts}", "**/*[.test.].ts"]) {
+        const config = readLintConfig();
+        assert.ok(Array.isArray(config.overrides));
+        config.overrides.push({ files: [glob], rules: testRules });
 
-      const configPath = join(scratch, ".oxlintrc.json");
-      writeFileSync(configPath, JSON.stringify(config));
-      const result = runNode(["scripts/check-policy.ts", "--lint-config", configPath]);
-      assert.equal(result.code, 1);
-      assert.match(result.output, /FAIL .*\(override\): complexity must keep Appendix A options/);
-      assert.match(
-        result.output,
-        /FAIL .*\(override\): required rule max-lines must be enabled at error/,
-      );
-      assert.match(
-        result.output,
-        /FAIL .*\(override\): typescript\/no-floating-promises must keep Appendix A options/,
-      );
+        const configPath = join(scratch, ".oxlintrc.json");
+        writeFileSync(configPath, JSON.stringify(config));
+        const result = runNode(["scripts/check-policy.ts", "--lint-config", configPath]);
+        assert.equal(result.code, 1, `expected rejection for glob ${glob}`);
+        assert.match(result.output, /FAIL .*\(override\): complexity must keep Appendix A options/);
+        assert.match(
+          result.output,
+          /FAIL .*\(override\): required rule max-lines must be enabled at error/,
+        );
+        assert.match(
+          result.output,
+          /FAIL .*\(override\): typescript\/no-floating-promises must keep Appendix A options/,
+        );
+      }
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }

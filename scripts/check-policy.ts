@@ -29,6 +29,10 @@ const formatConfigPath =
 
 const problems: string[] = [];
 const report: string[] = [];
+const STRICT_TEST_GLOB =
+  /^(?:[a-zA-Z0-9_/-]+\/)*(?:\*\*\/)?(?:[a-zA-Z0-9_.*-]*\.(?:test|spec)\.[a-z0-9]+|__tests__\/(?:\*\*\/)?[a-zA-Z0-9_.*-]*\.[a-z0-9]+)$/u;
+const STRICT_TYPE_TEST_GLOB =
+  /^(?:[a-zA-Z0-9_/-]+\/)*(?:\*\*\/)?[a-zA-Z0-9_.*-]*\.test-d\.[cm]?ts$/u;
 
 const lintConfig = readLintConfig(lintConfigPath);
 const formatConfig = readJson(formatConfigPath);
@@ -176,7 +180,7 @@ function isTypeTestOverride(entry: Record<string, unknown>): boolean {
   return (
     Array.isArray(entry.files) &&
     entry.files.length > 0 &&
-    entry.files.every((f) => String(f).includes(".test-d."))
+    entry.files.every((f) => matchesStrictGlob(String(f), STRICT_TYPE_TEST_GLOB))
   );
 }
 
@@ -283,17 +287,15 @@ function isTestOverride(entry: Record<string, unknown>): boolean {
 }
 
 function isTestGlob(glob: string): boolean {
+  return matchesStrictGlob(glob, STRICT_TEST_GLOB);
+}
+
+function matchesStrictGlob(glob: string, pattern: RegExp): boolean {
   const expanded = expandGlobBraces(glob);
   if (expanded === undefined || expanded.length === 0) {
     return false;
   }
-  return expanded.every(
-    (entry) =>
-      !entry.startsWith("!") &&
-      !entry.includes("{") &&
-      !entry.includes("}") &&
-      (entry.includes(".test.") || entry.includes(".spec.") || entry.includes("__tests__/")),
-  );
+  return expanded.every((entry) => pattern.test(entry));
 }
 
 function findMatchingBrace(glob: string, openIndex: number): number {
