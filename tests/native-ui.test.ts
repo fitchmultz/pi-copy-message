@@ -134,6 +134,10 @@ const rendered = () =>
     setTimeout(resolve, 40);
   });
 
+async function stopMode(mode: { stop: () => void | Promise<void> }): Promise<void> {
+  await mode.stop();
+}
+
 nodeTest(
   "native copy commands verify clipboard delivery and preserve branch/picker lifecycle",
   { timeout: 20_000 },
@@ -265,7 +269,7 @@ nodeTest(
       const mode = new pi.InteractiveMode(runtime, { terminal, initialThemeSetting: "dark" });
       cleanup = async () => {
         try {
-          mode.stop();
+          await stopMode(mode);
         } finally {
           await runtime.dispose();
         }

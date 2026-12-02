@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
+import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { parseSync } from "oxc-parser";
 import { lt as semverLt, valid as semverValid } from "semver";
 
@@ -30,15 +31,21 @@ const formatConfigPath =
 const problems: string[] = [];
 const report: string[] = [];
 
-const lintConfig = readJson(lintConfigPath);
+const lintConfig = readLintConfig(lintConfigPath);
 const formatConfig = readJson(formatConfigPath);
-checkLintBaseline(lintConfig);
+if (lintConfig !== undefined) {
+  checkLintBaseline(lintConfig);
+}
 checkFormatBaseline(formatConfig);
-report.push(`config digests: lint ${digest(lintConfig)} format ${digest(formatConfig)}`);
+report.push(
+  `config digests: lint ${lintConfig === undefined ? "unavailable" : digest(lintConfig)} format ${digest(formatConfig)}`,
+);
 
 checkToolFloors();
 const maintainedFiles = checkCompilerAndCollectMaintained();
-checkOxlintCoverage(maintainedFiles);
+if (lintConfig !== undefined) {
+  checkOxlintCoverage(maintainedFiles);
+}
 checkDirectives(maintainedFiles);
 
 console.log(`policy conformance (${sourceProfiles.standard})`);
@@ -67,7 +74,8 @@ function checkLintBaseline(config: Record<string, unknown>): void {
     }
   }
   checkLintOptions(config.options);
-  checkLintRules(config.rules);
+  const rules = isRecord(config.rules) ? config.rules : {};
+  checkLintRules(rules, sourceProfiles.requiredLintRules, "root");
   checkOverrides(config.overrides);
 }
 
@@ -85,28 +93,36 @@ function checkLintOptions(rawOptions: unknown): void {
   }
 }
 
-function checkLintRules(rawRules: unknown): void {
-  const rules = isRecord(rawRules) ? rawRules : {};
-  for (const rule of sourceProfiles.requiredLintRules) {
-    if (!isErrorSeverity(rules[rule])) {
-      problems.push(`${lintConfigPath}: required rule ${rule} must be enabled at error`);
+function checkLintRules(
+  rules: Record<string, unknown>,
+  baseline: Record<string, readonly unknown[]>,
+  scope: string,
+): void {
+  for (const [rule, options] of Object.entries(baseline)) {
+    const entry = rules[rule];
+    if (!isErrorSeverity(entry)) {
+      problems.push(`${lintConfigPath} (${scope}): required rule ${rule} must be enabled at error`);
+    } else if (!meetsRuleOptions(entry, options)) {
+      problems.push(
+        `${lintConfigPath} (${scope}): ${rule} must keep Appendix A options ${JSON.stringify(options)}`,
+      );
     }
   }
-  checkStructuralFloor(rules, "complexity", 10, "root");
-  checkStructuralFloor(rules, "max-depth", 3, "root");
-  checkStructuralFloor(rules, "max-params", 5, "root");
-  checkStructuralFloor(rules, "max-lines", 800, "root");
-  checkMisusedPromisesOptions(rules["typescript/no-misused-promises"]);
 }
 
-function checkMisusedPromisesOptions(entry: unknown): void {
-  const opts = ruleOptions(entry);
-  const cond = isRecord(opts?.checksConditionals) ? opts.checksConditionals : undefined;
-  if (cond?.flagUnions !== "strict") {
-    problems.push(
-      `${lintConfigPath}: typescript/no-misused-promises must set checksConditionals.flagUnions="strict"`,
-    );
+function meetsRuleOptions(entry: unknown, baseline: readonly unknown[]): boolean {
+  const actual: unknown[] = Array.isArray(entry) ? entry.slice(1) : [];
+  const expected = baseline[0];
+  if (!isRecord(expected) || typeof expected.max !== "number") {
+    return isDeepStrictEqual(actual, baseline);
   }
+  // Lower structural maxima tighten the rule, provided its other options stay intact.
+  const max = ruleOptions(entry)?.max;
+  return (
+    typeof max === "number" &&
+    max <= expected.max &&
+    isDeepStrictEqual(actual, [{ ...expected, max }])
+  );
 }
 
 function checkOverrides(overrides: unknown): void {
@@ -147,9 +163,7 @@ function isTestOverride(entry: Record<string, unknown>): boolean {
 
 function checkTestOverride(entry: Record<string, unknown>): void {
   const rules = isRecord(entry.rules) ? entry.rules : {};
-  checkStructuralFloor(rules, "complexity", 15, "test override");
-  checkStructuralFloor(rules, "max-depth", 4, "test override");
-  checkStructuralFloor(rules, "max-params", 6, "test override");
+  checkLintRules(rules, sourceProfiles.testStructuralRules, "test override");
   const floating = rules["typescript/no-floating-promises"];
   if (!isErrorSeverity(floating)) {
     problems.push(`${lintConfigPath}: test override must keep typescript/no-floating-promises`);
@@ -173,19 +187,6 @@ function isValidNodeTestAllowance(item: unknown): boolean {
   }
   const allowed: readonly string[] = sourceProfiles.allowedNodeTestNames;
   return item.name.every((name) => typeof name === "string" && allowed.includes(name));
-}
-
-function checkStructuralFloor(
-  rules: Record<string, unknown>,
-  name: string,
-  maxAllowed: number,
-  scope: string,
-): void {
-  const opts = ruleOptions(rules[name]);
-  const max = opts?.max;
-  if (typeof max !== "number" || max > maxAllowed) {
-    problems.push(`${lintConfigPath} (${scope}): ${name}.max must be <= ${maxAllowed}`);
-  }
 }
 
 function checkFormatBaseline(config: Record<string, unknown>): void {
@@ -302,6 +303,25 @@ function ruleOptions(entry: unknown): Record<string, unknown> | undefined {
 
 function digest(value: unknown): string {
   return hash("sha256", JSON.stringify(value), "hex").slice(0, 16);
+}
+
+function readLintConfig(path: string): Record<string, unknown> | undefined {
+  const errors: ParseError[] = [];
+  const config: unknown = parse(readFileSync(resolve(repo, path), "utf8"), errors, {
+    allowTrailingComma: true,
+  });
+  const first = errors[0];
+  if (first !== undefined) {
+    problems.push(
+      `${path}: invalid JSONC (${printParseErrorCode(first.error)} at offset ${first.offset})`,
+    );
+    return undefined;
+  }
+  if (!isRecord(config)) {
+    problems.push(`${path}: expected a JSONC object`);
+    return undefined;
+  }
+  return config;
 }
 
 function readJson(path: string): Record<string, unknown> {

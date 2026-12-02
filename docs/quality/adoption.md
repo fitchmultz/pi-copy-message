@@ -33,12 +33,18 @@ exceptions are recorded in [quality-exceptions.md](quality-exceptions.md).
 ## Configuration and acceptance paths
 
 - Lint configuration: `.oxlintrc.json` — v5.8 Appendix A baseline plus the Section 6.4 Option 2
-  `node:test` aliased runner mapping (`nodeTest`, `nodeIt`, `nodeDescribe`, `nodeSuite`).
+  `node:test` aliased runner mapping (`nodeTest`, `nodeIt`, `nodeDescribe`, `nodeSuite`) and the
+  Section 9.5 limit below.
 - Formatter configuration: `.oxfmtrc.json` — v5.8 Section 7.1 baseline (`sortPackageJson: true`).
 - Acceptance entry points: `npm run check` and `npm run check:compat`, both implemented by
   `scripts/run-gates.ts`. Gates run independently — every one runs and every failure counts — and the
   aggregate exit status reports them all. Individual gates: `policy:check`, `format:check`, `lint`,
   `lint:agent`, `lint:fix`, `format`, `typecheck`, `test`, `pack:check`.
+
+## Section 9.5: Retained stricter rules
+
+The root `max-params` limit stays at four instead of the Appendix A limit of five.
+It catches functions with long argument lists without requiring changes to existing code.
 
 ## Compiler projects and source profiles
 

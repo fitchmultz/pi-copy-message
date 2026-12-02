@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test as nodeTest } from "node:test";
+import { type ParseError, parse } from "jsonc-parser";
 
 const repo = resolve(import.meta.dirname, "..");
 
@@ -29,10 +30,57 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function readLintConfig(): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(readFileSync(join(repo, ".oxlintrc.json"), "utf8"));
+  const errors: ParseError[] = [];
+  const parsed: unknown = parse(readFileSync(join(repo, ".oxlintrc.json"), "utf8"), errors, {
+    allowTrailingComma: true,
+  });
+  assert.deepEqual(errors, []);
   assert.ok(isRecord(parsed));
   return parsed;
 }
+
+nodeTest("check-policy accepts JSONC and reports malformed JSONC as a policy failure", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "pi-copy-jsonc-"));
+  try {
+    const configPath = join(scratch, ".oxlintrc.json");
+    const args = ["scripts/check-policy.ts", "--lint-config", configPath];
+    const config = JSON.stringify(readLintConfig());
+    writeFileSync(configPath, `{/* JSONC comment */${config.slice(1, -1)},}`);
+    const valid = runNode(args);
+    assert.equal(valid.code, 0, valid.output);
+
+    writeFileSync(configPath, '{/* JSONC comment */ "rules": }');
+    const invalid = runNode(args);
+    assert.equal(invalid.code, 1);
+    assert.match(invalid.output, /FAIL .*\.oxlintrc\.json: invalid JSONC/);
+    assert.doesNotMatch(invalid.output, /SyntaxError/);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+nodeTest("check-policy rejects weaker rule options at error severity", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "pi-copy-rule-options-"));
+  try {
+    const config = readLintConfig();
+    assert.ok(isRecord(config.rules));
+    const strictBooleans = config.rules["typescript/strict-boolean-expressions"];
+    assert.ok(Array.isArray(strictBooleans) && isRecord(strictBooleans[1]));
+    strictBooleans[1].allowString = true;
+    config.rules.eqeqeq = ["error", "smart"];
+    config.rules.complexity = ["error", { max: 10, variant: "classic" }];
+
+    const configPath = join(scratch, ".oxlintrc.json");
+    writeFileSync(configPath, JSON.stringify(config));
+    const result = runNode(["scripts/check-policy.ts", "--lint-config", configPath]);
+    assert.equal(result.code, 1);
+    assert.match(result.output, /FAIL .*typescript\/strict-boolean-expressions/);
+    assert.match(result.output, /FAIL .*eqeqeq/);
+    assert.match(result.output, /FAIL .*complexity/);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
 
 nodeTest("run-gates executes every requested gate independently and fails on failure", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-copy-gates-"));
@@ -104,7 +152,7 @@ nodeTest("check-policy permits stricter local rules without acting as a ceiling"
   try {
     const stricter = structuredClone(readLintConfig());
     assert.ok(isRecord(stricter.rules));
-    stricter.rules["max-params"] = ["error", { max: 4 }];
+    stricter.rules["max-params"] = ["error", { max: 3 }];
     stricter.rules["no-console"] = "error";
     const configPath = join(scratch, "stricter.json");
     writeFileSync(configPath, JSON.stringify(stricter));
