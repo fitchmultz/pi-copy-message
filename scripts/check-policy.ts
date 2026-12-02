@@ -1,9 +1,10 @@
 /**
- * Policy conformance verifier for the adopted standard (`docs/quality/strict-oxlint-oxfmt-5.1.2.md`).
- * It compares the effective lint and formatter configuration against the standard's own normative
- * blocks, permits only the recorded quality allowance, requires compiler membership for every
- * maintained source, and fails on any suppression directive.
+ * Policy conformance verifier for the adopted standard (Strict Oxlint and Oxfmt Engineering Standard
+ * v5.8). It checks baseline floors (never acting as a ceiling against stricter local rules), tool
+ * version floors, compiler options and file ownership, oxlint file coverage, and the zero
+ * suppression-directive budget.
  */
+import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
@@ -11,7 +12,7 @@ import { parseArgs } from "node:util";
 import { parseSync } from "oxc-parser";
 import { lt as semverLt, valid as semverValid } from "semver";
 
-import { qualityExceptions, sourceProfiles } from "./policy-baseline.ts";
+import { sourceProfiles } from "./policy-baseline.ts";
 
 const repo = resolve(import.meta.dirname, "..");
 const { values: cliValues } = parseArgs({
@@ -25,93 +26,20 @@ const lintConfigPath =
   typeof cliValues["lint-config"] === "string" ? cliValues["lint-config"] : ".oxlintrc.json";
 const formatConfigPath =
   typeof cliValues["format-config"] === "string" ? cliValues["format-config"] : ".oxfmtrc.json";
-const guidePath = join(repo, "docs/quality/strict-oxlint-oxfmt-5.1.2.md");
+
 const problems: string[] = [];
 const report: string[] = [];
 
-const exception = qualityExceptions[0];
-const floatingRule = "typescript/no-floating-promises";
+const lintConfig = readJson(lintConfigPath);
+const formatConfig = readJson(formatConfigPath);
+checkLintBaseline(lintConfig);
+checkFormatBaseline(formatConfig);
+report.push(`config digests: lint ${digest(lintConfig)} format ${digest(formatConfig)}`);
 
-const guideLint = jsonBlocks(readFileSync(guidePath, "utf8")).find(isLintBlock);
-const guideFormat = jsonBlocks(readFileSync(guidePath, "utf8")).find(isFormatBlock);
-if (guideLint === undefined || guideFormat === undefined) {
-  problems.push("the adopted standard copy is missing its normative configuration blocks");
-}
-
-const expectedLint = structuredClone(guideLint);
-if (expectedLint !== undefined) {
-  const candidates: readonly unknown[] = Array.isArray(expectedLint.overrides)
-    ? expectedLint.overrides
-    : [];
-  const override = candidates.find((o) => isRecord(o) && isRecord(o.rules) && isTestProfile(o));
-  if (isRecord(override) && isRecord(override.rules)) {
-    override.rules[floatingRule] = exception.options;
-  }
-}
-if (!same(readJson(lintConfigPath), expectedLint)) {
-  problems.push(".oxlintrc.json differs from the standard's baseline plus the recorded allowance");
-}
-if (guideFormat !== undefined && !same(readJson(formatConfigPath), guideFormat)) {
-  problems.push(".oxfmtrc.json differs from the standard's formatter block");
-}
-report.push(
-  `config digests: lint ${digest(readJson(lintConfigPath))} format ${digest(readJson(formatConfigPath))}`,
-);
-report.push(`recorded quality allowance: ${exception.id}`);
-
-const devDependencies = readJson("package.json").devDependencies;
-for (const [name, floor] of Object.entries(sourceProfiles.toolFloors)) {
-  const declared = isRecord(devDependencies) ? devDependencies[name] : undefined;
-  if (typeof declared !== "string") {
-    problems.push(`${name} is not a dev dependency`);
-  } else {
-    const cleaned = semverValid(declared.replace(/^[^0-9]*/, ""));
-    if (cleaned === null || semverLt(cleaned, floor)) {
-      problems.push(`${name} ${declared} is below the qualified version ${floor}`);
-    }
-  }
-}
-
-const compilerProject = readJson("tsconfig.json");
-const compilerOptions = compilerProject.compilerOptions;
-if (isRecord(compilerOptions)) {
-  for (const option of sourceProfiles.requiredCompilerOptions) {
-    if (compilerOptions[option] !== true) {
-      problems.push(`compiler option ${option} must stay enabled`);
-    }
-  }
-}
-const include: string[] = Array.isArray(compilerProject.include)
-  ? compilerProject.include.map(String)
-  : [];
-const maintained: string[] = [];
-const globs = sourceProfiles.profiles.flatMap((profile) => [...profile.globs]);
-for (const glob of globs) {
-  for (const file of globSync(glob, { cwd: repo }).map((entry) => entry.replaceAll("\\", "/"))) {
-    recordMaintainedSource(file);
-  }
-}
-
-report.push(`maintained sources: ${maintained.length}`);
-
-let directives = 0;
-for (const file of maintained) {
-  if (!/\.[cm]?[jt]sx?$/.test(file)) {
-    continue;
-  }
-  const text = readFileSync(join(repo, file), "utf8");
-  for (const comment of parseSync(file, text, { sourceType: "module" }).comments) {
-    const body = text.slice(comment.start, comment.end);
-    if (/(?:eslint|oxlint)-disable/.test(body)) {
-      directives += 1;
-      problems.push(`${file}: suppression directive found where none is authorized`);
-    }
-    if (/@(?:ts-ignore|ts-expect-error|ts-nocheck|ts-check)/.test(body)) {
-      problems.push(`${file}: TypeScript suppression comment`);
-    }
-  }
-}
-report.push(`suppression directives: ${directives}`);
+checkToolFloors();
+const maintainedFiles = checkCompilerAndCollectMaintained();
+checkOxlintCoverage(maintainedFiles);
+checkDirectives(maintainedFiles);
 
 console.log(`policy conformance (${sourceProfiles.standard})`);
 for (const line of report) {
@@ -123,44 +51,265 @@ if (problems.length > 0) {
   }
   process.exit(1);
 }
-console.log("  OK: configuration, allowance, tool floors, coverage, and directive budget conform.");
+console.log("  OK: baseline floors, tool versions, coverage, and directive budget conform.");
 
-/** The test-profile override is the one carrying the reduced structural limits. */
-function isTestProfile(override: Record<string, unknown>): boolean {
-  return JSON.stringify(override.rules ?? {}).includes('"max":15');
-}
-
-function jsonBlocks(markdown: string): unknown[] {
-  const found: unknown[] = [];
-  for (const match of markdown.matchAll(/```json\n([\s\S]*?)```/g)) {
-    const body: unknown = JSON.parse(match[1] ?? "");
-    found.push(body);
+function checkLintBaseline(config: Record<string, unknown>): void {
+  const plugins = Array.isArray(config.plugins) ? config.plugins.map(String) : [];
+  for (const required of sourceProfiles.basePlugins) {
+    if (!plugins.includes(required)) {
+      problems.push(`${lintConfigPath}: missing required base plugin ${required}`);
+    }
   }
-  return found;
+  const categories = isRecord(config.categories) ? config.categories : {};
+  for (const cat of sourceProfiles.requiredCategories) {
+    if (categories[cat] !== "error") {
+      problems.push(`${lintConfigPath}: category ${cat} must be "error"`);
+    }
+  }
+  checkLintOptions(config.options);
+  checkLintRules(config.rules);
+  checkOverrides(config.overrides);
 }
 
-function isLintBlock(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && "plugins" in value && "categories" in value && "overrides" in value;
+function checkLintOptions(rawOptions: unknown): void {
+  const options = isRecord(rawOptions) ? rawOptions : {};
+  if (
+    options.typeAware !== true ||
+    options.denyWarnings !== true ||
+    options.reportUnusedDisableDirectives !== "error" ||
+    options.respectEslintDisableDirectives !== false
+  ) {
+    problems.push(
+      `${lintConfigPath}: options must enable typeAware, denyWarnings, reportUnusedDisableDirectives="error", and respectEslintDisableDirectives=false`,
+    );
+  }
 }
 
-function isFormatBlock(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && "printWidth" in value;
+function checkLintRules(rawRules: unknown): void {
+  const rules = isRecord(rawRules) ? rawRules : {};
+  for (const rule of sourceProfiles.requiredLintRules) {
+    if (!isErrorSeverity(rules[rule])) {
+      problems.push(`${lintConfigPath}: required rule ${rule} must be enabled at error`);
+    }
+  }
+  checkStructuralFloor(rules, "complexity", 10, "root");
+  checkStructuralFloor(rules, "max-depth", 3, "root");
+  checkStructuralFloor(rules, "max-params", 5, "root");
+  checkStructuralFloor(rules, "max-lines", 800, "root");
+  checkMisusedPromisesOptions(rules["typescript/no-misused-promises"]);
+}
+
+function checkMisusedPromisesOptions(entry: unknown): void {
+  const opts = ruleOptions(entry);
+  const cond = isRecord(opts?.checksConditionals) ? opts.checksConditionals : undefined;
+  if (cond?.flagUnions !== "strict") {
+    problems.push(
+      `${lintConfigPath}: typescript/no-misused-promises must set checksConditionals.flagUnions="strict"`,
+    );
+  }
+}
+
+function checkOverrides(overrides: unknown): void {
+  if (!Array.isArray(overrides)) {
+    problems.push(`${lintConfigPath}: overrides must be an array`);
+    return;
+  }
+  for (const entry of overrides) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    checkOverridePlugins(entry);
+    if (isTestOverride(entry)) {
+      checkTestOverride(entry);
+    }
+  }
+}
+
+function checkOverridePlugins(entry: Record<string, unknown>): void {
+  if (!Array.isArray(entry.plugins)) {
+    return;
+  }
+  for (const plugin of entry.plugins) {
+    if (
+      typeof plugin === "string" &&
+      (sourceProfiles.basePlugins as readonly string[]).includes(plugin)
+    ) {
+      problems.push(
+        `${lintConfigPath}: overrides[].plugins must list only scoped additions, not root plugin ${plugin}`,
+      );
+    }
+  }
+}
+
+function isTestOverride(entry: Record<string, unknown>): boolean {
+  return Array.isArray(entry.files) && entry.files.some((f) => String(f).includes(".test."));
+}
+
+function checkTestOverride(entry: Record<string, unknown>): void {
+  const rules = isRecord(entry.rules) ? entry.rules : {};
+  checkStructuralFloor(rules, "complexity", 15, "test override");
+  checkStructuralFloor(rules, "max-depth", 4, "test override");
+  checkStructuralFloor(rules, "max-params", 6, "test override");
+  const floating = rules["typescript/no-floating-promises"];
+  if (!isErrorSeverity(floating)) {
+    problems.push(`${lintConfigPath}: test override must keep typescript/no-floating-promises`);
+    return;
+  }
+  const opts = ruleOptions(floating);
+  const safeCalls = Array.isArray(opts?.allowForKnownSafeCalls) ? opts.allowForKnownSafeCalls : [];
+  if (safeCalls.length !== 1 || !isValidNodeTestAllowance(safeCalls[0])) {
+    problems.push(
+      `${lintConfigPath}: test override allowForKnownSafeCalls must match Section 6.4 node:test aliases`,
+    );
+  }
+}
+
+function isValidNodeTestAllowance(item: unknown): boolean {
+  if (!isRecord(item) || item.from !== "package" || item.package !== "node:test") {
+    return false;
+  }
+  if (!Array.isArray(item.name)) {
+    return false;
+  }
+  const allowed: readonly string[] = sourceProfiles.allowedNodeTestNames;
+  return item.name.every((name) => typeof name === "string" && allowed.includes(name));
+}
+
+function checkStructuralFloor(
+  rules: Record<string, unknown>,
+  name: string,
+  maxAllowed: number,
+  scope: string,
+): void {
+  const opts = ruleOptions(rules[name]);
+  const max = opts?.max;
+  if (typeof max !== "number" || max > maxAllowed) {
+    problems.push(`${lintConfigPath} (${scope}): ${name}.max must be <= ${maxAllowed}`);
+  }
+}
+
+function checkFormatBaseline(config: Record<string, unknown>): void {
+  if (config.sortPackageJson === false) {
+    problems.push(`${formatConfigPath}: sortPackageJson must stay enabled (Section 7.1)`);
+  }
+  if (config.endOfLine !== "lf" || config.insertFinalNewline !== true) {
+    problems.push(`${formatConfigPath}: endOfLine="lf" and insertFinalNewline=true are required`);
+  }
+}
+
+function checkToolFloors(): void {
+  const devDependencies = readJson("package.json").devDependencies;
+  for (const [name, floor] of Object.entries(sourceProfiles.toolFloors)) {
+    const declared = isRecord(devDependencies) ? devDependencies[name] : undefined;
+    if (typeof declared !== "string") {
+      problems.push(`${name} is not a dev dependency`);
+      continue;
+    }
+    const cleaned = semverValid(declared.replace(/^[^0-9]*/, ""));
+    if (cleaned === null || semverLt(cleaned, floor)) {
+      problems.push(`${name} ${declared} is below the qualified version ${floor}`);
+    }
+  }
+}
+
+function checkCompilerAndCollectMaintained(): string[] {
+  const compilerProject = readJson("tsconfig.json");
+  const compilerOptions = isRecord(compilerProject.compilerOptions)
+    ? compilerProject.compilerOptions
+    : {};
+  for (const option of sourceProfiles.requiredCompilerOptions) {
+    if (compilerOptions[option] !== true) {
+      problems.push(`compiler option ${option} must stay enabled`);
+    }
+  }
+  if (compilerOptions.noCheck !== false) {
+    problems.push("compiler option noCheck must be false");
+  }
+  const include: string[] = Array.isArray(compilerProject.include)
+    ? compilerProject.include.map(String)
+    : [];
+  const maintained: string[] = [];
+  for (const profile of sourceProfiles.profiles) {
+    for (const glob of profile.globs) {
+      for (const file of globSync(glob, { cwd: repo }).map((entry) =>
+        entry.replaceAll("\\", "/"),
+      )) {
+        recordMaintainedSource(maintained, include, file);
+      }
+    }
+  }
+  report.push(`maintained sources: ${maintained.length}`);
+  return maintained;
+}
+
+function checkOxlintCoverage(maintained: string[]): void {
+  const result = spawnSync(
+    join(repo, "node_modules", ".bin", "oxlint"),
+    ["--config", lintConfigPath, "--debug=files", "."],
+    { cwd: repo, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+  );
+  if (result.status !== 0) {
+    problems.push(`oxlint --debug=files failed: ${result.stderr.trim()}`);
+    return;
+  }
+  const covered = new Set(
+    result.stdout
+      .split("\n")
+      .map((line) => line.trim().replaceAll("\\", "/"))
+      .filter(Boolean),
+  );
+  for (const file of maintained) {
+    if (!covered.has(file)) {
+      problems.push(`${file} is not covered by oxlint`);
+    }
+  }
+}
+
+function checkDirectives(maintained: string[]): void {
+  let directives = 0;
+  for (const file of maintained) {
+    if (!/\.[cm]?[jt]sx?$/.test(file)) {
+      continue;
+    }
+    const text = readFileSync(join(repo, file), "utf8");
+    for (const comment of parseSync(file, text, { sourceType: "module" }).comments) {
+      const body = text.slice(comment.start, comment.end);
+      if (/(?:eslint|oxlint)-disable/.test(body)) {
+        directives += 1;
+        problems.push(`${file}: suppression directive found where none is authorized`);
+      }
+      if (/@(?:ts-ignore|ts-expect-error|ts-nocheck|ts-check)/.test(body)) {
+        problems.push(`${file}: TypeScript suppression comment`);
+      }
+    }
+  }
+  report.push(`suppression directives: ${directives}`);
+}
+
+function isErrorSeverity(entry: unknown): boolean {
+  if (entry === "error") {
+    return true;
+  }
+  return Array.isArray(entry) && entry[0] === "error";
+}
+
+function ruleOptions(entry: unknown): Record<string, unknown> | undefined {
+  if (!Array.isArray(entry) || !isRecord(entry[1])) {
+    return undefined;
+  }
+  return entry[1];
 }
 
 function digest(value: unknown): string {
   return hash("sha256", JSON.stringify(value), "hex").slice(0, 16);
 }
 
-function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 function readJson(path: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(readFileSync(join(repo, path), "utf8"));
+  const parsed: unknown = JSON.parse(readFileSync(resolve(repo, path), "utf8"));
   return isRecord(parsed) ? parsed : {};
 }
 
-function recordMaintainedSource(file: string): void {
+function recordMaintainedSource(maintained: string[], include: string[], file: string): void {
   if (maintained.includes(file)) {
     return;
   }

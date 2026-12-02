@@ -1,11 +1,7 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { AutocompleteItem } from "@earendil-works/pi-tui";
 import { type Notify, copyMostRecentUserMessage, copySelectedMessage } from "../src/clipboard.ts";
 import { CopyMessagePickerState, type PickerInputResult } from "../src/picker-state.ts";
-import {
-  copyArgumentCompletions,
-  parseCopyArgs,
-  type ParsedCopyMessageArgs,
-} from "../src/arguments.ts";
 import {
   type CopyFormat,
   type CopyableMessage,
@@ -16,6 +12,49 @@ import {
   latestDefaultMessage,
   messageByDefaultNumber,
 } from "../src/session-content.ts";
+
+const COPY_METADATA_FLAGS = ["--with-meta", "--with-metadata", "--with-role"];
+const COPY_LATEST_SELECTORS = ["latest", "last", "newest"];
+
+type ParsedCopyMessageArgs = {
+  format: CopyFormat;
+  selector?: "latest" | { number: number };
+};
+
+function parseCopyArgs(args: string | undefined): ParsedCopyMessageArgs {
+  const result: ParsedCopyMessageArgs = { format: "raw" };
+  for (const token of (args ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean)) {
+    if (COPY_METADATA_FLAGS.includes(token)) {
+      result.format = "metadata";
+      continue;
+    }
+    if (COPY_LATEST_SELECTORS.includes(token)) {
+      result.selector = "latest";
+      continue;
+    }
+    if (/^\d+$/.test(token)) {
+      result.selector = { number: Number.parseInt(token, 10) };
+    }
+  }
+  return result;
+}
+
+function copyArgumentCompletions(
+  prefix: string,
+  includeSelectors: boolean,
+): AutocompleteItem[] | null {
+  if (/^\d+$/.test(prefix)) {
+    return null;
+  }
+  const candidates = includeSelectors
+    ? [...COPY_LATEST_SELECTORS, ...COPY_METADATA_FLAGS]
+    : COPY_METADATA_FLAGS;
+  const normalized = prefix.toLowerCase();
+  const items = candidates
+    .filter((candidate) => candidate.startsWith(normalized))
+    .map((candidate) => ({ value: candidate, label: candidate }));
+  return items.length > 0 ? items : null;
+}
 
 type PickResult = { message: CopyableMessage; text: string } | null;
 type PickerComponent = Parameters<ExtensionCommandContext["ui"]["custom"]>[0];
@@ -60,10 +99,6 @@ class PickerSession {
       this.activePicker = undefined;
     }
   }
-}
-
-function count(messages: CopyableMessage[]): number {
-  return defaultVisibleMessages(messages).length;
 }
 
 function pickerComponent(
@@ -162,7 +197,10 @@ async function copySelectedBySelector(
   }
   const selected = messageByDefaultNumber(messages, selector.number);
   if (selected === undefined) {
-    notify(`No default visible message #${selector.number} (found ${count(messages)})`, "warning");
+    notify(
+      `No default visible message #${selector.number} (found ${defaultVisibleMessages(messages).length})`,
+      "warning",
+    );
     return;
   }
   await copySelectedMessage(notify, selected, formatMessageForCopy(selected, format));

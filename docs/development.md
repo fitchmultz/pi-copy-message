@@ -12,18 +12,16 @@ pi install https://github.com/fitchmultz/pi-copy-message
 
 ## Quality toolchain
 
-The lint and formatter configuration comes from the adopted standard copy in
-[`docs/quality/strict-oxlint-oxfmt-5.1.2.md`](quality/strict-oxlint-oxfmt-5.1.2.md); the adoption record
-and the recorded quality exceptions (QX-001, QX-002) are in [`docs/quality/adoption.md`](quality/adoption.md) and
-[`docs/quality/quality-exceptions.md`](quality/quality-exceptions.md). Keep the two configuration files
-equal to the standard's blocks plus what those records authorize.
+The lint and formatter configuration follows the
+[Strict Oxlint and Oxfmt Engineering Standard](https://fitchhub.com/standards/oxlint-oxfmt.md); the
+adoption record and exception log are in [`docs/quality/adoption.md`](quality/adoption.md) and
+[`docs/quality/quality-exceptions.md`](quality/quality-exceptions.md).
 
 ```bash
 npm run lint          # checker with the repository configuration
 npm run lint:agent    # same rules, agent-readable output
 npm run format        # formatter, expected to be idempotent
 npm run policy:check  # configuration, allowance, tool floors, coverage, directives
-npm run quality:probes # qualification harness: each diagnostic input must behave as recorded
 ```
 
 ## Local checks
@@ -88,27 +86,22 @@ Set repository variable `NPM_RELEASE_ENABLED` to anything other than `true` to s
 
 ## Lint, format, and policy conformance
 
-The repository follows the Strict Oxlint and Oxfmt Engineering Standard v5.1.2; the adopted copy in [`docs/quality/strict-oxlint-oxfmt-5.1.2.md`](quality/strict-oxlint-oxfmt-5.1.2.md) is the authoritative statement.
+The repository follows the [Strict Oxlint and Oxfmt Engineering Standard](https://fitchhub.com/standards/oxlint-oxfmt.md) (adopted at v5.8).
 
 | Tool                        | Floor            | Role                                                                            |
 | --------------------------- | ---------------- | ------------------------------------------------------------------------------- |
-| `oxlint`                    | 1.94.0           | Lints every maintained source file with type-aware checking enabled             |
-| `tsrs`                      | 7.1.0-beta.tsrs2 | Supplies type-aware linting (`tsrs-lint`)                                       |
-| `oxfmt`                     | 0.79.0           | Formats every maintained source file; `npm run format:check` must stay clean    |
+| `oxlint`                    | 1.96.0           | Lints every maintained source file with type-aware checking enabled             |
+| `tsrs`                      | 7.1.0-beta.tsrs8 | Supplies type-aware linting (`tsrs-lint`)                                       |
+| `oxfmt`                     | 0.81.0           | Formats every maintained source file; `npm run format:check` must stay clean    |
 | `oxc-parser`                | 0.156.0          | Powers the policy verifier                                                      |
+| `typescript`                | 7.0.2            | Compiler gate (`tsc --noEmit`)                                                  |
 | TypeScript compiler options | `tsconfig.json`  | The checker reads the project's compiler options; the verifier reports coverage |
 
-`.oxlintrc.json` is the recorded policy baseline. Changing a rule, option, override profile, or the
-test-profile registration mapping is a policy decision; `npm run policy:check` fails when the
-effective configuration drifts from the recorded digest, when a tool drops below its floor, when a
-maintained file falls outside the compiler project, or when any suppression directive appears. The
-repository keeps zero lint-disable directives and zero TypeScript suppression comments.
-
-`tests/probes/` holds diagnostic inputs: files whose purpose is to produce findings. The lint gate
-skips that directory, and `npm run quality:probes` lints it with the repository configuration and
-asserts the exact expected diagnostic count for each input, that every other maintained source is
-clean, and that the checker exits nonzero. Type-aware checking needs the checker binary for the host
-platform; where it is unavailable the harness reports the skip and CI covers the assertion.
+`.oxlintrc.json` carries the v5.8 baseline plus the Section 6.4 Option 2 `node:test` profile mapping.
+`npm run policy:check` fails when baseline floors weaken, when a tool drops below its floor, when a
+maintained file falls outside `tsconfig.json` or `oxlint` coverage, or when any suppression
+directive appears, while permitting stricter local rules. The repository keeps zero lint-disable
+directives and zero TypeScript suppression comments.
 
 `npm run check` runs policy conformance, lint, format check, typecheck, tests, and the pack check;
 that is the gate before pushing.

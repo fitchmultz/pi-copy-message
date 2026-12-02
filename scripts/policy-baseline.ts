@@ -1,19 +1,101 @@
 /**
- * The recorded policy baseline for `npm run policy:check`. The normative configuration lives in the
- * adopted standard copy (`docs/quality/strict-oxlint-oxfmt-5.1.2.md`); this file records what the
- * repository itself decides: the recorded allowance, the source-profile mapping, and the tool
- * versions the configuration was qualified against. Evidence for the allowance lives in
- * `docs/quality/quality-exceptions.md` and is exercised by `npm run quality:probes`.
+ * The recorded policy baseline for `npm run policy:check`. The authoritative standard is the
+ * Strict Oxlint and Oxfmt Engineering Standard v5.8; this file records the minimum tool floors,
+ * required compiler options, baseline lint floors (never a ceiling against stricter local rules),
+ * source-profile mapping, and the Section 6.4 node:test runner mapping.
  */
 export const sourceProfiles = {
-  standard: "Strict Oxlint and Oxfmt Engineering Standard v5.1.2",
-  /** Tool floors: oxlint@1.94.0 and oxfmt@0.79.0 verified current on 2026-11-18; tsrs@7.1.0-beta.tsrs2 is a prerelease backend under QX-002; oxc-parser@0.156.0 is retained from adoption. */
+  standard: "Strict Oxlint and Oxfmt Engineering Standard v5.8",
+  standardUrl: "https://fitchhub.com/standards/oxlint-oxfmt/v5.8.md",
   toolFloors: {
-    oxlint: "1.94.0",
-    tsrs: "7.1.0-beta.tsrs2",
-    oxfmt: "0.79.0",
+    oxlint: "1.96.0",
+    tsrs: "7.1.0-beta.tsrs8",
+    oxfmt: "0.81.0",
+    typescript: "7.0.2",
     "oxc-parser": "0.156.0",
   },
+  basePlugins: ["eslint", "typescript", "unicorn", "oxc", "import", "promise"] as const,
+  requiredCategories: ["correctness", "suspicious", "perf"] as const,
+  requiredLintRules: [
+    "array-callback-return",
+    "typescript/no-explicit-any",
+    "typescript/no-non-null-assertion",
+    "typescript/no-unsafe-type-assertion",
+    "typescript/no-unnecessary-type-assertion",
+    "typescript/consistent-type-assertions",
+    "typescript/no-unsafe-argument",
+    "typescript/no-unsafe-assignment",
+    "typescript/no-unsafe-call",
+    "typescript/no-unsafe-member-access",
+    "typescript/no-unsafe-return",
+    "typescript/no-empty-object-type",
+    "typescript/no-unsafe-function-type",
+    "typescript/no-wrapper-object-types",
+    "typescript/no-invalid-void-type",
+    "typescript/no-unnecessary-type-parameters",
+    "typescript/no-deprecated",
+    "typescript/no-duplicate-type-constituents",
+    "typescript/no-redundant-type-constituents",
+    "typescript/unbound-method",
+    "typescript/no-misused-spread",
+    "typescript/no-for-in-array",
+    "typescript/require-array-sort-compare",
+    "typescript/ban-ts-comment",
+    "typescript/strict-boolean-expressions",
+    "typescript/no-unnecessary-condition",
+    "typescript/switch-exhaustiveness-check",
+    "eqeqeq",
+    "no-implicit-coercion",
+    "typescript/restrict-plus-operands",
+    "typescript/restrict-template-expressions",
+    "typescript/no-base-to-string",
+    "typescript/no-floating-promises",
+    "typescript/no-misused-promises",
+    "typescript/await-thenable",
+    "typescript/return-await",
+    "typescript/no-confusing-void-expression",
+    "typescript/no-meaningless-void-operator",
+    "promise/always-return",
+    "promise/catch-or-return",
+    "no-async-promise-executor",
+    "no-promise-executor-return",
+    "typescript/only-throw-error",
+    "typescript/use-unknown-in-catch-callback-variable",
+    "typescript/prefer-promise-reject-errors",
+    "no-useless-catch",
+    "no-param-reassign",
+    "typescript/prefer-readonly",
+    "typescript/explicit-module-boundary-types",
+    "typescript/method-signature-style",
+    "typescript/consistent-type-imports",
+    "typescript/consistent-type-exports",
+    "typescript/no-import-type-side-effects",
+    "import/no-cycle",
+    "import/no-self-import",
+    "import/no-duplicates",
+    "import/no-mutable-exports",
+    "complexity",
+    "max-depth",
+    "max-params",
+    "max-lines",
+    "curly",
+    "no-var",
+    "prefer-const",
+    "no-nested-ternary",
+    "no-return-assign",
+    "no-sequences",
+    "no-multi-assign",
+    "no-else-return",
+    "no-eval",
+    "no-implied-eval",
+    "no-new-func",
+    "no-with",
+    "no-debugger",
+    "no-empty",
+    "no-empty-function",
+    "unicorn/no-useless-undefined",
+    "unicorn/no-abusive-eslint-disable",
+  ] as const,
   /** Compiler options that must stay enabled project-wide (section 4.2). */
   requiredCompilerOptions: [
     "strict",
@@ -24,9 +106,11 @@ export const sourceProfiles = {
     "exactOptionalPropertyTypes",
     "noUncheckedSideEffectImports",
     "forceConsistentCasingInFileNames",
+    "erasableSyntaxOnly",
+    "verbatimModuleSyntax",
     "allowJs",
     "checkJs",
-  ],
+  ] as const,
   /** Repository inventory mapped to the standard's source profiles (section 4.1). */
   profiles: [
     {
@@ -38,28 +122,6 @@ export const sourceProfiles = {
       globs: ["tests/**/*.ts", "tests/**/*.cjs", "tests/**/*.mjs", "tests/**/*.js"],
     },
   ],
+  /** Allowed aliased node:test top-level registrations (section 6.4 Option 2). */
+  allowedNodeTestNames: ["nodeTest", "nodeIt", "nodeDescribe", "nodeSuite"] as const,
 } as const;
-
-/** The node:test registration allowance recorded as QX-001; options do not inherit. */
-export const qualityExceptions = [
-  {
-    id: "QX-001",
-    rule: "typescript/no-floating-promises",
-    options: [
-      "error",
-      {
-        checkThenables: true,
-        ignoreIIFE: false,
-        ignoreVoid: false,
-        allowForKnownSafeCalls: [
-          {
-            from: "package",
-            package: "@types/node",
-            name: ["nodeTest", "nodeIt", "nodeDescribe", "nodeSuite"],
-          },
-        ],
-        allowForKnownSafePromises: [],
-      },
-    ],
-  },
-] as const;
