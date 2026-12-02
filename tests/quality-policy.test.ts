@@ -342,6 +342,12 @@ nodeTest("oxlint JS suppression plugin rejects all lint directives and malformed
   writeFileSync(file, "export const cleanValue = 1;\n");
   const clean = runOxlint(file);
   assert.equal(clean.code, 0, clean.output);
+  writeFileSync(
+    file,
+    "// @ts-check\n// Discussing @ts-ignore in prose is allowed.\nexport const cleanJs = 1;\n",
+  );
+  const cleanTsCheck = runOxlint(file);
+  assert.equal(cleanTsCheck.code, 0, cleanTsCheck.output);
 
   const cases = [
     {
@@ -376,10 +382,31 @@ nodeTest("oxlint JS suppression plugin rejects all lint directives and malformed
       source: "/* oxlint-disable-line no-var\n */\nexport const carried = 1;\n",
       pattern: /disable-line.*single line|disable-line.*multiple lines/,
     },
+    {
+      fileName: "probe.mjs",
+      source: "// @ts-nocheck\nexport const carried = 1;\n",
+      pattern: /TypeScript suppression comments .* are forbidden in checked JS files/,
+    },
+    {
+      fileName: "probe.mjs",
+      source: "/// @ts-nocheck\nexport const carried = 1;\n",
+      pattern: /TypeScript suppression comments .* are forbidden in checked JS files/,
+    },
+    {
+      fileName: "probe.cjs",
+      source: "// @ts-ignore\nexports.carried = 1;\n",
+      pattern: /TypeScript suppression comments .* are forbidden in checked JS files/,
+    },
+    {
+      fileName: "probe.js",
+      source: "/* @ts-expect-error reason */\nexport const carried = 1;\n",
+      pattern: /TypeScript suppression comments .* are forbidden in checked JS files/,
+    },
   ];
-  for (const { source, pattern } of cases) {
-    writeFileSync(file, source);
-    const result = runOxlint(file);
+  for (const { fileName, source, pattern } of cases) {
+    const target = join(scratch, fileName ?? "probe.mjs");
+    writeFileSync(target, source);
+    const result = runOxlint(target);
     assert.notEqual(result.code, 0, `directive case should fail oxlint: ${source}`);
     assert.match(result.output, pattern);
   }

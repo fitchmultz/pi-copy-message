@@ -102,7 +102,8 @@ the native JS suppression plugin (`scripts/oxlint-suppressions-plugin.mjs` via `
 drops below its floor, when a maintained file falls outside `tsconfig.json` or `oxlint` coverage, or
 when the suppression plugin or rule is disabled, while permitting stricter local rules. Oxlint
 rejects all lint suppression directives natively via `context.sourceCode.getDisableDirectives()` and
-rejects `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` via `typescript/ban-ts-comment`.
+rejects `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` via `typescript/ban-ts-comment` (for
+TypeScript files) and `repo-policy/no-disables` (for checked JavaScript files).
 
 `npm run check` runs policy conformance, lint, format check, typecheck, tests, and the pack check;
 that is the gate before pushing.
