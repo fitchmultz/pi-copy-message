@@ -128,8 +128,11 @@ nodeTest("check-policy rejects weakened override options and production rule rel
       rules: {
         "typescript/strict-boolean-expressions": "off",
         "repo-policy/no-disables": "off",
+        "no-unused-vars": "off",
       },
     });
+    assert.ok(isRecord(config.rules));
+    config.rules["no-unused-vars"] = "off";
 
     const configPath = join(scratch, ".oxlintrc.json");
     writeFileSync(configPath, JSON.stringify(config));
@@ -145,6 +148,14 @@ nodeTest("check-policy rejects weakened override options and production rule rel
       /FAIL .*\(override\): required rule typescript\/strict-boolean-expressions/,
     );
     assert.match(result.output, /FAIL .*\(override\): required rule repo-policy\/no-disables/);
+    assert.match(
+      result.output,
+      /FAIL .*\(root\): rule no-unused-vars cannot be disabled or downgraded/,
+    );
+    assert.match(
+      result.output,
+      /FAIL .*\(override\): rule no-unused-vars cannot be disabled or downgraded/,
+    );
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

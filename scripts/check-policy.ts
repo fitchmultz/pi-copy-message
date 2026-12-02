@@ -33,6 +33,26 @@ const STRICT_TEST_GLOB =
   /^(?:[a-zA-Z0-9_/-]+\/)*(?:\*\*\/)?(?:[a-zA-Z0-9_.*-]*\.(?:test|spec)\.[a-z0-9]+|__tests__\/(?:\*\*\/)?[a-zA-Z0-9_.*-]*\.[a-z0-9]+)$/u;
 const STRICT_TYPE_TEST_GLOB =
   /^(?:[a-zA-Z0-9_/-]+\/)*(?:\*\*\/)?[a-zA-Z0-9_.*-]*\.test-d\.[cm]?ts$/u;
+const ALLOWED_ROOT_OFF_RULES = new Set([
+  "typescript/strict-void-return",
+  "no-control-regex",
+  "typescript/prefer-readonly-parameter-types",
+  "no-await-in-loop",
+  "require-await",
+  "typescript/require-await",
+  "typescript/consistent-return",
+  "no-underscore-dangle",
+  "unicorn/consistent-function-scoping",
+  "unicorn/no-array-sort",
+  "unicorn/no-array-reverse",
+]);
+const TEST_ALLOWED_OFF_RULES = new Set(["max-lines"]);
+const DECLARATION_ALLOWED_OFF_RULES = new Set([
+  "complexity",
+  "max-depth",
+  "max-params",
+  "max-lines",
+]);
 
 const lintConfig = readLintConfig(lintConfigPath);
 const formatConfig = readJson(formatConfigPath);
@@ -79,6 +99,7 @@ function checkLintBaseline(config: Record<string, unknown>): void {
   checkLintOptions(config.options);
   const rules = isRecord(config.rules) ? config.rules : {};
   checkLintRules(rules, sourceProfiles.requiredLintRules, "root");
+  checkNoDisallowedWeakening(rules, "root");
   checkOverrides(config.overrides);
 }
 
@@ -188,10 +209,9 @@ function checkDeclarationOverride(entry: Record<string, unknown>): void {
   if (!isRecord(entry.rules)) {
     return;
   }
-  const allowedOff = new Set(["complexity", "max-depth", "max-params", "max-lines"]);
   const required: Record<string, readonly unknown[]> = sourceProfiles.requiredLintRules;
   for (const [rule, value] of Object.entries(entry.rules)) {
-    if (allowedOff.has(rule) && value === "off") {
+    if (DECLARATION_ALLOWED_OFF_RULES.has(rule) && value === "off") {
       continue;
     }
     const baseline = required[rule];
@@ -199,6 +219,7 @@ function checkDeclarationOverride(entry: Record<string, unknown>): void {
       checkSingleLintRule(rule, value, baseline, "declaration override");
     }
   }
+  checkNoDisallowedWeakening(entry.rules, "declaration override", DECLARATION_ALLOWED_OFF_RULES);
 }
 
 function checkTypeTestOverride(entry: Record<string, unknown>): void {
@@ -236,6 +257,7 @@ function checkTypeTestOverride(entry: Record<string, unknown>): void {
       checkSingleLintRule(rule, value, baseline, "type-test override");
     }
   }
+  checkNoDisallowedWeakening(rules, "type-test override", TEST_ALLOWED_OFF_RULES);
 }
 
 function checkOverrideCategories(entry: Record<string, unknown>): void {
@@ -259,6 +281,30 @@ function checkProductionOverride(entry: Record<string, unknown>): void {
     if (baseline !== undefined) {
       checkSingleLintRule(rule, value, baseline, "override");
     }
+  }
+  checkNoDisallowedWeakening(entry.rules, "override");
+}
+
+function isOffSeverity(entry: unknown): boolean {
+  const severity: unknown = Array.isArray(entry) ? entry[0] : entry;
+  return severity === "off" || severity === 0;
+}
+
+function checkNoDisallowedWeakening(
+  rules: Record<string, unknown>,
+  scope: string,
+  extraAllowedOff: ReadonlySet<string> = new Set(),
+): void {
+  for (const [rule, entry] of Object.entries(rules)) {
+    if (isErrorSeverity(entry)) {
+      continue;
+    }
+    if (isOffSeverity(entry) && (ALLOWED_ROOT_OFF_RULES.has(rule) || extraAllowedOff.has(rule))) {
+      continue;
+    }
+    problems.push(
+      `${lintConfigPath} (${scope}): rule ${rule} cannot be disabled or downgraded without a recorded exception`,
+    );
   }
 }
 
@@ -378,6 +424,7 @@ function checkTestOverride(entry: Record<string, unknown>): void {
       checkSingleLintRule(rule, value, baseline, "test override");
     }
   }
+  checkNoDisallowedWeakening(rules, "test override", TEST_ALLOWED_OFF_RULES);
 }
 
 function checkTestFloatingPromises(floating: unknown): void {
