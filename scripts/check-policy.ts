@@ -283,7 +283,78 @@ function isTestOverride(entry: Record<string, unknown>): boolean {
 }
 
 function isTestGlob(glob: string): boolean {
-  return glob.includes(".test.") || glob.includes(".spec.") || glob.includes("__tests__");
+  const expanded = expandGlobBraces(glob);
+  if (expanded === undefined || expanded.length === 0) {
+    return false;
+  }
+  return expanded.every(
+    (entry) =>
+      !entry.startsWith("!") &&
+      !entry.includes("{") &&
+      !entry.includes("}") &&
+      (entry.includes(".test.") || entry.includes(".spec.") || entry.includes("__tests__/")),
+  );
+}
+
+function findMatchingBrace(glob: string, openIndex: number): number {
+  let depth = 0;
+  for (let index = openIndex; index < glob.length; index += 1) {
+    const ch = glob[index];
+    if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return -1;
+}
+
+function splitTopLevelCommas(body: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < body.length; index += 1) {
+    const ch = body[index];
+    if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+    } else if (ch === "," && depth === 0) {
+      parts.push(body.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  return parts;
+}
+
+function expandGlobBraces(glob: string, limit = 64): string[] | undefined {
+  const openIndex = glob.indexOf("{");
+  if (openIndex === -1) {
+    return glob.includes("}") ? undefined : [glob];
+  }
+  const closeIndex = findMatchingBrace(glob, openIndex);
+  if (closeIndex === -1) {
+    return undefined;
+  }
+  const prefix = glob.slice(0, openIndex);
+  const suffix = glob.slice(closeIndex + 1);
+  const alternatives = splitTopLevelCommas(glob.slice(openIndex + 1, closeIndex));
+  const results: string[] = [];
+  for (const alternative of alternatives) {
+    const nested = expandGlobBraces(`${prefix}${alternative}${suffix}`, limit - results.length);
+    if (nested === undefined) {
+      return undefined;
+    }
+    results.push(...nested);
+    if (results.length > limit) {
+      return undefined;
+    }
+  }
+  return results;
 }
 
 function checkTestOverride(entry: Record<string, unknown>): void {
