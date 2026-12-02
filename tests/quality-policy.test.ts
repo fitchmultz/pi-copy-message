@@ -82,6 +82,40 @@ nodeTest("check-policy rejects weaker rule options at error severity", () => {
   }
 });
 
+nodeTest("check-policy rejects weakened override options and production rule relaxations", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "pi-copy-override-options-"));
+  try {
+    const config = readLintConfig();
+    assert.ok(Array.isArray(config.overrides));
+    const testOverride: unknown = config.overrides[0];
+    assert.ok(isRecord(testOverride) && isRecord(testOverride.rules));
+    const floating = testOverride.rules["typescript/no-floating-promises"];
+    assert.ok(Array.isArray(floating) && isRecord(floating[1]));
+    floating[1].ignoreVoid = true;
+    testOverride.rules["typescript/no-explicit-any"] = "off";
+    config.overrides.push({
+      files: ["extensions/**/*.ts"],
+      rules: { "typescript/strict-boolean-expressions": "off" },
+    });
+
+    const configPath = join(scratch, ".oxlintrc.json");
+    writeFileSync(configPath, JSON.stringify(config));
+    const result = runNode(["scripts/check-policy.ts", "--lint-config", configPath]);
+    assert.equal(result.code, 1);
+    assert.match(result.output, /FAIL .*test override typescript\/no-floating-promises/);
+    assert.match(
+      result.output,
+      /FAIL .*\(test override\): required rule typescript\/no-explicit-any/,
+    );
+    assert.match(
+      result.output,
+      /FAIL .*\(override\): required rule typescript\/strict-boolean-expressions/,
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 nodeTest("run-gates executes every requested gate independently and fails on failure", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-copy-gates-"));
   try {

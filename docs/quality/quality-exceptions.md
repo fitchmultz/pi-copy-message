@@ -10,4 +10,5 @@ No quality exceptions are currently active:
 - Prior `QX-002` (using `tsrs` as the type-aware backend) is now the baseline requirement in
   Section 5.1.
 
-Structural thresholds, formatter settings, and the baseline rule set match the standard's own values.
+Formatter settings and the baseline rule set match v5.8. Under Section 9.5, the root `max-params`
+limit remains at four rather than Appendix A's five, as recorded in [adoption.md](adoption.md).

@@ -93,20 +93,28 @@ function checkLintOptions(rawOptions: unknown): void {
   }
 }
 
+function checkSingleLintRule(
+  rule: string,
+  entry: unknown,
+  options: readonly unknown[],
+  scope: string,
+): void {
+  if (!isErrorSeverity(entry)) {
+    problems.push(`${lintConfigPath} (${scope}): required rule ${rule} must be enabled at error`);
+  } else if (!meetsRuleOptions(entry, options)) {
+    problems.push(
+      `${lintConfigPath} (${scope}): ${rule} must keep Appendix A options ${JSON.stringify(options)}`,
+    );
+  }
+}
+
 function checkLintRules(
   rules: Record<string, unknown>,
   baseline: Record<string, readonly unknown[]>,
   scope: string,
 ): void {
   for (const [rule, options] of Object.entries(baseline)) {
-    const entry = rules[rule];
-    if (!isErrorSeverity(entry)) {
-      problems.push(`${lintConfigPath} (${scope}): required rule ${rule} must be enabled at error`);
-    } else if (!meetsRuleOptions(entry, options)) {
-      problems.push(
-        `${lintConfigPath} (${scope}): ${rule} must keep Appendix A options ${JSON.stringify(options)}`,
-      );
-    }
+    checkSingleLintRule(rule, rules[rule], options, scope);
   }
 }
 
@@ -135,8 +143,109 @@ function checkOverrides(overrides: unknown): void {
       continue;
     }
     checkOverridePlugins(entry);
+    checkOverrideCategories(entry);
     if (isTestOverride(entry)) {
       checkTestOverride(entry);
+    } else if (isDeclarationOverride(entry)) {
+      checkDeclarationOverride(entry);
+    } else if (isTypeTestOverride(entry)) {
+      checkTypeTestOverride(entry);
+    } else {
+      checkProductionOverride(entry);
+    }
+  }
+}
+
+function isDeclarationOverride(entry: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(entry.files) &&
+    entry.files.length > 0 &&
+    entry.files.every((f) => /^\*\*\/\*\.d\.[cm]?ts$/u.test(String(f)))
+  );
+}
+
+function isTypeTestOverride(entry: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(entry.files) &&
+    entry.files.length > 0 &&
+    entry.files.every((f) => String(f).includes(".test-d."))
+  );
+}
+
+function checkDeclarationOverride(entry: Record<string, unknown>): void {
+  if (!isRecord(entry.rules)) {
+    return;
+  }
+  const allowedOff = new Set(["complexity", "max-depth", "max-params", "max-lines"]);
+  const required: Record<string, readonly unknown[]> = sourceProfiles.requiredLintRules;
+  for (const [rule, value] of Object.entries(entry.rules)) {
+    if (allowedOff.has(rule) && value === "off") {
+      continue;
+    }
+    const baseline = required[rule];
+    if (baseline !== undefined) {
+      checkSingleLintRule(rule, value, baseline, "declaration override");
+    }
+  }
+}
+
+function checkTypeTestOverride(entry: Record<string, unknown>): void {
+  const rules = isRecord(entry.rules) ? entry.rules : {};
+  checkLintRules(rules, sourceProfiles.testStructuralRules, "type-test override");
+  const expectedBanTsComment = [
+    {
+      "ts-check": false,
+      "ts-expect-error": "allow-with-description",
+      "ts-ignore": true,
+      "ts-nocheck": true,
+      minimumDescriptionLength: 10,
+    },
+  ];
+  if ("typescript/ban-ts-comment" in rules) {
+    checkSingleLintRule(
+      "typescript/ban-ts-comment",
+      rules["typescript/ban-ts-comment"],
+      expectedBanTsComment,
+      "type-test override",
+    );
+  }
+  const handled = new Set([
+    ...Object.keys(sourceProfiles.testStructuralRules),
+    "max-lines",
+    "typescript/ban-ts-comment",
+  ]);
+  const required: Record<string, readonly unknown[]> = sourceProfiles.requiredLintRules;
+  for (const [rule, value] of Object.entries(rules)) {
+    if (handled.has(rule)) {
+      continue;
+    }
+    const baseline = required[rule];
+    if (baseline !== undefined) {
+      checkSingleLintRule(rule, value, baseline, "type-test override");
+    }
+  }
+}
+
+function checkOverrideCategories(entry: Record<string, unknown>): void {
+  if (!isRecord(entry.categories)) {
+    return;
+  }
+  for (const cat of sourceProfiles.requiredCategories) {
+    if (cat in entry.categories && entry.categories[cat] !== "error") {
+      problems.push(`${lintConfigPath}: override category ${cat} must stay "error"`);
+    }
+  }
+}
+
+function checkProductionOverride(entry: Record<string, unknown>): void {
+  if (!isRecord(entry.rules)) {
+    return;
+  }
+  const required: Record<string, readonly unknown[]> = sourceProfiles.requiredLintRules;
+  for (const [rule, value] of Object.entries(entry.rules)) {
+    const baseline = required[rule];
+    if (baseline !== undefined) {
+      checkSingleLintRule(rule, value, baseline, "override");
     }
   }
 }
@@ -164,7 +273,25 @@ function isTestOverride(entry: Record<string, unknown>): boolean {
 function checkTestOverride(entry: Record<string, unknown>): void {
   const rules = isRecord(entry.rules) ? entry.rules : {};
   checkLintRules(rules, sourceProfiles.testStructuralRules, "test override");
-  const floating = rules["typescript/no-floating-promises"];
+  checkTestFloatingPromises(rules["typescript/no-floating-promises"]);
+  const required: Record<string, readonly unknown[]> = sourceProfiles.requiredLintRules;
+  const testHandled = new Set([
+    ...Object.keys(sourceProfiles.testStructuralRules),
+    "max-lines",
+    "typescript/no-floating-promises",
+  ]);
+  for (const [rule, value] of Object.entries(rules)) {
+    if (testHandled.has(rule)) {
+      continue;
+    }
+    const baseline = required[rule];
+    if (baseline !== undefined) {
+      checkSingleLintRule(rule, value, baseline, "test override");
+    }
+  }
+}
+
+function checkTestFloatingPromises(floating: unknown): void {
   if (!isErrorSeverity(floating)) {
     problems.push(`${lintConfigPath}: test override must keep typescript/no-floating-promises`);
     return;
@@ -174,6 +301,14 @@ function checkTestOverride(entry: Record<string, unknown>): void {
   if (safeCalls.length !== 1 || !isValidNodeTestAllowance(safeCalls[0])) {
     problems.push(
       `${lintConfigPath}: test override allowForKnownSafeCalls must match Section 6.4 node:test aliases`,
+    );
+    return;
+  }
+  const rootOptions = sourceProfiles.requiredLintRules["typescript/no-floating-promises"][0];
+  const expected = { ...rootOptions, allowForKnownSafeCalls: safeCalls };
+  if (!isDeepStrictEqual(opts, expected)) {
+    problems.push(
+      `${lintConfigPath}: test override typescript/no-floating-promises must keep Section 6.4 options`,
     );
   }
 }
