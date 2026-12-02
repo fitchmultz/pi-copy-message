@@ -1,7 +1,10 @@
 # Quality exceptions
 
 This repository adopts [Strict Oxlint and Oxfmt Engineering Standard v5.8](https://fitchhub.com/standards/oxlint-oxfmt/v5.8.md).
-Maintained sources carry no suppression directives; `npm run policy:check` fails if one appears.
+Maintained sources carry no suppression directives. Oxlint enforces this natively through
+`scripts/oxlint-suppressions-plugin.mjs` (`repo-policy/no-disables`, using
+`context.sourceCode.getDisableDirectives()`) and `typescript/ban-ts-comment`, while
+`npm run policy:check` verifies the plugin and baseline rules remain enabled.
 
 No quality exceptions are currently active:
 

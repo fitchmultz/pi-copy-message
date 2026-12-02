@@ -1,10 +1,19 @@
 /**
- * Focused tests for repository-owned quality tooling (`scripts/check-policy.ts` and
- * `scripts/run-gates.ts`). Stock Oxlint, Oxfmt, and TypeScript rules are not re-tested here.
+ * Focused tests for repository-owned quality tooling (`scripts/check-policy.ts`,
+ * `scripts/run-gates.ts`, and `scripts/oxlint-suppressions-plugin.mjs`). Stock Oxlint, Oxfmt, and
+ * TypeScript rules are not re-tested here.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test as nodeTest } from "node:test";
@@ -25,6 +34,20 @@ function runNode(args: string[]): { code: number | null; output: string } {
   return { code: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
+function runOxlint(targetPath: string): { code: number | null; output: string } {
+  const result = spawnSync(
+    join(repo, "node_modules", ".bin", "oxlint"),
+    ["-c", join(repo, ".oxlintrc.json"), "--deny-warnings", targetPath],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 60_000,
+    },
+  );
+  return { code: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -42,6 +65,7 @@ function readLintConfig(): Record<string, unknown> {
 nodeTest("check-policy accepts JSONC and reports malformed JSONC as a policy failure", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-copy-jsonc-"));
   try {
+    symlinkSync(join(repo, "scripts"), join(scratch, "scripts"), "dir");
     const configPath = join(scratch, ".oxlintrc.json");
     const args = ["scripts/check-policy.ts", "--lint-config", configPath];
     const config = JSON.stringify(readLintConfig());
@@ -59,9 +83,10 @@ nodeTest("check-policy accepts JSONC and reports malformed JSONC as a policy fai
   }
 });
 
-nodeTest("check-policy rejects weaker rule options at error severity", () => {
+nodeTest("check-policy rejects weaker rule options at error severity and missing JS plugin", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-copy-rule-options-"));
   try {
+    symlinkSync(join(repo, "scripts"), join(scratch, "scripts"), "dir");
     const config = readLintConfig();
     assert.ok(isRecord(config.rules));
     const strictBooleans = config.rules["typescript/strict-boolean-expressions"];
@@ -69,11 +94,15 @@ nodeTest("check-policy rejects weaker rule options at error severity", () => {
     strictBooleans[1].allowString = true;
     config.rules.eqeqeq = ["error", "smart"];
     config.rules.complexity = ["error", { max: 10, variant: "classic" }];
+    config.rules["repo-policy/no-disables"] = "off";
+    config.jsPlugins = [];
 
     const configPath = join(scratch, ".oxlintrc.json");
     writeFileSync(configPath, JSON.stringify(config));
     const result = runNode(["scripts/check-policy.ts", "--lint-config", configPath]);
     assert.equal(result.code, 1);
+    assert.match(result.output, /FAIL .*missing required JS plugin/);
+    assert.match(result.output, /FAIL .*repo-policy\/no-disables/);
     assert.match(result.output, /FAIL .*typescript\/strict-boolean-expressions/);
     assert.match(result.output, /FAIL .*eqeqeq/);
     assert.match(result.output, /FAIL .*complexity/);
@@ -85,6 +114,7 @@ nodeTest("check-policy rejects weaker rule options at error severity", () => {
 nodeTest("check-policy rejects weakened override options and production rule relaxations", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-copy-override-options-"));
   try {
+    symlinkSync(join(repo, "scripts"), join(scratch, "scripts"), "dir");
     const config = readLintConfig();
     assert.ok(Array.isArray(config.overrides));
     const testOverride: unknown = config.overrides[0];
@@ -95,7 +125,10 @@ nodeTest("check-policy rejects weakened override options and production rule rel
     testOverride.rules["typescript/no-explicit-any"] = "off";
     config.overrides.push({
       files: ["extensions/**/*.ts"],
-      rules: { "typescript/strict-boolean-expressions": "off" },
+      rules: {
+        "typescript/strict-boolean-expressions": "off",
+        "repo-policy/no-disables": "off",
+      },
     });
 
     const configPath = join(scratch, ".oxlintrc.json");
@@ -111,6 +144,7 @@ nodeTest("check-policy rejects weakened override options and production rule rel
       result.output,
       /FAIL .*\(override\): required rule typescript\/strict-boolean-expressions/,
     );
+    assert.match(result.output, /FAIL .*\(override\): required rule repo-policy\/no-disables/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -139,11 +173,10 @@ nodeTest("run-gates executes every requested gate independently and fails on fai
   }
 });
 
-nodeTest("check-policy rejects unowned maintained files and suppression directives", () => {
+nodeTest("check-policy rejects unowned maintained files", () => {
   const toolsDir = join(repo, "tools");
   const toolsExisted = existsSync(toolsDir);
   const orphanDir = join(toolsDir, `orphan-control-${process.pid}`);
-  const directiveFile = join(repo, "tests", `directive-control-${process.pid}.ts`);
   try {
     mkdirSync(orphanDir, { recursive: true });
     writeFileSync(join(orphanDir, "control-probe.ts"), "export const probeValue = 1;\n");
@@ -159,14 +192,6 @@ nodeTest("check-policy rejects unowned maintained files and suppression directiv
       rmSync(toolsDir, { recursive: true, force: true });
     }
 
-    writeFileSync(
-      directiveFile,
-      "// oxlint-disable-next-line no-var -- QX-001: unauthorized probe.\nexport const carried = 1;\n",
-    );
-    const directive = runNode(["scripts/check-policy.ts"]);
-    assert.notEqual(directive.code, 0, "an unauthorized directive must fail check-policy");
-    assert.match(directive.output, /directive-control-/);
-    rmSync(directiveFile);
     assert.equal(
       runNode(["scripts/check-policy.ts"]).code,
       0,
@@ -177,13 +202,64 @@ nodeTest("check-policy rejects unowned maintained files and suppression directiv
     if (!toolsExisted) {
       rmSync(toolsDir, { recursive: true, force: true });
     }
-    rmSync(directiveFile, { force: true });
+  }
+});
+
+nodeTest("oxlint JS suppression plugin rejects all lint directives and malformed forms", (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "pi-copy-directives-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const file = join(scratch, "probe.mjs");
+
+  writeFileSync(file, "export const cleanValue = 1;\n");
+  const clean = runOxlint(file);
+  assert.equal(clean.code, 0, clean.output);
+
+  const cases = [
+    {
+      source: "// oxlint-disable-next-line no-var -- QX-001: unauthorized probe.\nvar x = 1;\n",
+      pattern: /Lint suppression directives are not authorized in this repository/,
+    },
+    {
+      source: "// oxlint-disable-next-line no-var\nexport const carried = 1;\n",
+      pattern: /Lint suppression directives are not authorized in this repository/,
+    },
+    {
+      source: "// oxlint-disable no-var\nexport const carried = 1;\n",
+      pattern: /non-single-line-next-line, eslint, and multi-rule directives are forbidden/,
+    },
+    {
+      source: "// eslint-disable-next-line no-var\nexport const carried = 1;\n",
+      pattern: /non-single-line-next-line, eslint, and multi-rule directives are forbidden/,
+    },
+    {
+      source: "// oxlint-disable-next-line no-var, no-debugger\nexport const carried = 1;\n",
+      pattern: /non-single-line-next-line, eslint, and multi-rule directives are forbidden/,
+    },
+    {
+      source: "// oxlint-disable-next-line\nexport const carried = 1;\n",
+      pattern: /Blanket or self-targeted lint directive/,
+    },
+    {
+      source: "// oxlint-disable-next-line repo-policy/no-disables\nexport const carried = 1;\n",
+      pattern: /Blanket or self-targeted lint directive/,
+    },
+    {
+      source: "/* oxlint-disable-line no-var\n */\nexport const carried = 1;\n",
+      pattern: /disable-line.*single line|disable-line.*multiple lines/,
+    },
+  ];
+  for (const { source, pattern } of cases) {
+    writeFileSync(file, source);
+    const result = runOxlint(file);
+    assert.notEqual(result.code, 0, `directive case should fail oxlint: ${source}`);
+    assert.match(result.output, pattern);
   }
 });
 
 nodeTest("check-policy permits stricter local rules without acting as a ceiling", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-copy-ceiling-"));
   try {
+    symlinkSync(join(repo, "scripts"), join(scratch, "scripts"), "dir");
     const stricter = structuredClone(readLintConfig());
     assert.ok(isRecord(stricter.rules));
     stricter.rules["max-params"] = ["error", { max: 3 }];

@@ -55,7 +55,6 @@
     "@types/node": "24.19.2",
     "@types/semver": "7.8.0",
     "jsonc-parser": "3.3.1",
-    "oxc-parser": "0.156.0",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "semver": "7.8.6",

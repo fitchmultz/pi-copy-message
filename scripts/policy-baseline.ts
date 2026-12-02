@@ -12,12 +12,13 @@ export const sourceProfiles = {
     tsrs: "7.1.0-beta.tsrs8",
     oxfmt: "0.81.0",
     typescript: "7.0.2",
-    "oxc-parser": "0.156.0",
   },
   basePlugins: ["eslint", "typescript", "unicorn", "oxc", "import", "promise"] as const,
+  requiredJsPlugins: ["./scripts/oxlint-suppressions-plugin.mjs"] as const,
   requiredCategories: ["correctness", "suspicious", "perf"] as const,
   /** Required error-level rules and their concrete Appendix A options. */
   requiredLintRules: {
+    "repo-policy/no-disables": [],
     "array-callback-return": [],
     "typescript/no-explicit-any": [{ fixToUnknown: false, ignoreRestArgs: false }],
     "typescript/no-non-null-assertion": [],
@@ -187,7 +188,13 @@ export const sourceProfiles = {
   profiles: [
     {
       profile: "production",
-      globs: ["src/**/*.ts", "extensions/**/*.ts", "scripts/**/*.ts", "tools/**/*.ts"],
+      globs: [
+        "src/**/*.ts",
+        "extensions/**/*.ts",
+        "scripts/**/*.ts",
+        "scripts/**/*.mjs",
+        "tools/**/*.ts",
+      ],
     },
     {
       profile: "tests",

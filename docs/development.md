@@ -21,7 +21,7 @@ adoption record and exception log are in [`docs/quality/adoption.md`](quality/ad
 npm run lint          # checker with the repository configuration
 npm run lint:agent    # same rules, agent-readable output
 npm run format        # formatter, expected to be idempotent
-npm run policy:check  # configuration, allowance, tool floors, coverage, directives
+npm run policy:check  # configuration, allowance, tool floors, coverage, plugin wiring
 ```
 
 ## Local checks
@@ -93,15 +93,16 @@ The repository follows the [Strict Oxlint and Oxfmt Engineering Standard](https:
 | `oxlint`                    | 1.96.0           | Lints every maintained source file with type-aware checking enabled             |
 | `tsrs`                      | 7.1.0-beta.tsrs8 | Supplies type-aware linting (`tsrs-lint`)                                       |
 | `oxfmt`                     | 0.81.0           | Formats every maintained source file; `npm run format:check` must stay clean    |
-| `oxc-parser`                | 0.156.0          | Powers the policy verifier                                                      |
 | `typescript`                | 7.0.2            | Compiler gate (`tsc --noEmit`)                                                  |
 | TypeScript compiler options | `tsconfig.json`  | The checker reads the project's compiler options; the verifier reports coverage |
 
-`.oxlintrc.json` carries the v5.8 baseline plus the Section 6.4 Option 2 `node:test` profile mapping.
-`npm run policy:check` fails when baseline floors weaken, when a tool drops below its floor, when a
-maintained file falls outside `tsconfig.json` or `oxlint` coverage, or when any suppression
-directive appears, while permitting stricter local rules. The repository keeps zero lint-disable
-directives and zero TypeScript suppression comments.
+`.oxlintrc.json` carries the v5.8 baseline, the Section 6.4 Option 2 `node:test` profile mapping, and
+the native JS suppression plugin (`scripts/oxlint-suppressions-plugin.mjs` via `jsPlugins`, rule
+`repo-policy/no-disables`). `npm run policy:check` fails when baseline floors weaken, when a tool
+drops below its floor, when a maintained file falls outside `tsconfig.json` or `oxlint` coverage, or
+when the suppression plugin or rule is disabled, while permitting stricter local rules. Oxlint
+rejects all lint suppression directives natively via `context.sourceCode.getDisableDirectives()` and
+rejects `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` via `typescript/ban-ts-comment`.
 
 `npm run check` runs policy conformance, lint, format check, typecheck, tests, and the pack check;
 that is the gate before pushing.

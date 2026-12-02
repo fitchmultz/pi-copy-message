@@ -24,7 +24,6 @@ exceptions are recorded in [quality-exceptions.md](quality-exceptions.md).
 | oxlint      | 1.96.0           | Lint gate, type-aware through the backend below      |
 | tsrs        | 7.1.0-beta.tsrs8 | Type-aware backend (`tsrs-lint`)                     |
 | oxfmt       | 0.81.0           | Formatter                                            |
-| oxc-parser  | 0.156.0          | Parser used by the policy verifier                   |
 | typescript  | 7.0.2            | Compiler gate (`tsc --noEmit`)                       |
 | @types/node | 24.19.2          | Node declarations (renovate pins the major below 25) |
 
@@ -34,7 +33,10 @@ exceptions are recorded in [quality-exceptions.md](quality-exceptions.md).
 
 - Lint configuration: `.oxlintrc.json` — v5.8 Appendix A baseline plus the Section 6.4 Option 2
   `node:test` aliased runner mapping (`nodeTest`, `nodeIt`, `nodeDescribe`, `nodeSuite`) and the
-  Section 9.5 limit below.
+  Section 9.5 limit below. It also registers `scripts/oxlint-suppressions-plugin.mjs` via
+  `jsPlugins` (`repo-policy/no-disables`), using `context.sourceCode.getDisableDirectives()` to
+  reject all lint suppression directives natively during `oxlint`, while `typescript/ban-ts-comment`
+  rejects `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck`.
 - Formatter configuration: `.oxfmtrc.json` — v5.8 Section 7.1 baseline (`sortPackageJson: true`).
 - Acceptance entry points: `npm run check` and `npm run check:compat`, both implemented by
   `scripts/run-gates.ts`. Gates run independently — every one runs and every failure counts — and the
@@ -49,11 +51,12 @@ It catches functions with long argument lists without requiring changes to exist
 ## Compiler projects and source profiles
 
 - One TypeScript project (`tsconfig.json`) covers `src`, `extensions`, `scripts`, and `tests`, including
-  checked JavaScript (`allowJs` with `checkJs`), so the `.cjs`/`.mjs` test fixtures are compiled.
+  checked JavaScript (`allowJs` with `checkJs`), so the `.cjs`/`.mjs` test fixtures and
+  `scripts/oxlint-suppressions-plugin.mjs` are compiled.
 - Source profiles follow the standard: production sources are `src/**`, `extensions/**`, and
   `scripts/**`; test sources are `*.test.*`/`*.spec.*`/`__tests__/**`. `tests/quality-policy.test.ts`
-  covers the repository's own `scripts/check-policy.ts` and `scripts/run-gates.ts` safeguards without
-  duplicating stock upstream rule tests.
+  covers the repository's own `scripts/check-policy.ts`, `scripts/run-gates.ts`, and
+  `scripts/oxlint-suppressions-plugin.mjs` safeguards without duplicating stock upstream rule tests.
 - Published content: `extensions/` and `src/` (see `package.json` `files`).
 
 ## Formatter and generator ownership

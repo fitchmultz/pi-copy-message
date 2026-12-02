@@ -1,8 +1,8 @@
 /**
  * Policy conformance verifier for the adopted standard (Strict Oxlint and Oxfmt Engineering Standard
  * v5.8). It checks baseline floors (never acting as a ceiling against stricter local rules), tool
- * version floors, compiler options and file ownership, oxlint file coverage, and the zero
- * suppression-directive budget.
+ * version floors, compiler options and file ownership, oxlint file coverage, and the JS
+ * suppression-plugin wiring.
  */
 import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -10,7 +10,6 @@ import { globSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
-import { parseSync } from "oxc-parser";
 import { lt as semverLt, valid as semverValid } from "semver";
 
 import { sourceProfiles } from "./policy-baseline.ts";
@@ -46,7 +45,6 @@ const maintainedFiles = checkCompilerAndCollectMaintained();
 if (lintConfig !== undefined) {
   checkOxlintCoverage(maintainedFiles);
 }
-checkDirectives(maintainedFiles);
 
 console.log(`policy conformance (${sourceProfiles.standard})`);
 for (const line of report) {
@@ -58,7 +56,7 @@ if (problems.length > 0) {
   }
   process.exit(1);
 }
-console.log("  OK: baseline floors, tool versions, coverage, and directive budget conform.");
+console.log("  OK: baseline floors, tool versions, coverage, and suppression plugin conform.");
 
 function checkLintBaseline(config: Record<string, unknown>): void {
   const plugins = Array.isArray(config.plugins) ? config.plugins.map(String) : [];
@@ -67,6 +65,7 @@ function checkLintBaseline(config: Record<string, unknown>): void {
       problems.push(`${lintConfigPath}: missing required base plugin ${required}`);
     }
   }
+  checkJsPlugins(config.jsPlugins);
   const categories = isRecord(config.categories) ? config.categories : {};
   for (const cat of sourceProfiles.requiredCategories) {
     if (categories[cat] !== "error") {
@@ -77,6 +76,15 @@ function checkLintBaseline(config: Record<string, unknown>): void {
   const rules = isRecord(config.rules) ? config.rules : {};
   checkLintRules(rules, sourceProfiles.requiredLintRules, "root");
   checkOverrides(config.overrides);
+}
+
+function checkJsPlugins(rawJsPlugins: unknown): void {
+  const jsPlugins = Array.isArray(rawJsPlugins) ? rawJsPlugins.map(String) : [];
+  for (const required of sourceProfiles.requiredJsPlugins) {
+    if (!jsPlugins.includes(required)) {
+      problems.push(`${lintConfigPath}: missing required JS plugin ${required}`);
+    }
+  }
 }
 
 function checkLintOptions(rawOptions: unknown): void {
@@ -385,7 +393,8 @@ function checkOxlintCoverage(maintained: string[]): void {
     { cwd: repo, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
   if (result.status !== 0) {
-    problems.push(`oxlint --debug=files failed: ${result.stderr.trim()}`);
+    const detail = `${result.stderr}${result.stdout}`.trim();
+    problems.push(`oxlint --debug=files failed: ${detail}`);
     return;
   }
   const covered = new Set(
@@ -399,27 +408,6 @@ function checkOxlintCoverage(maintained: string[]): void {
       problems.push(`${file} is not covered by oxlint`);
     }
   }
-}
-
-function checkDirectives(maintained: string[]): void {
-  let directives = 0;
-  for (const file of maintained) {
-    if (!/\.[cm]?[jt]sx?$/.test(file)) {
-      continue;
-    }
-    const text = readFileSync(join(repo, file), "utf8");
-    for (const comment of parseSync(file, text, { sourceType: "module" }).comments) {
-      const body = text.slice(comment.start, comment.end);
-      if (/(?:eslint|oxlint)-disable/.test(body)) {
-        directives += 1;
-        problems.push(`${file}: suppression directive found where none is authorized`);
-      }
-      if (/@(?:ts-ignore|ts-expect-error|ts-nocheck|ts-check)/.test(body)) {
-        problems.push(`${file}: TypeScript suppression comment`);
-      }
-    }
-  }
-  report.push(`suppression directives: ${directives}`);
 }
 
 function isErrorSeverity(entry: unknown): boolean {

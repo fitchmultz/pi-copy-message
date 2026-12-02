@@ -28,6 +28,7 @@
     "tests/**/*.js",
     "tests/**/*.cjs",
     "tests/**/*.mjs",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "scripts/**/*.mjs"
   ]
 }
