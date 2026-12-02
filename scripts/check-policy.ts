@@ -53,6 +53,15 @@ const DECLARATION_ALLOWED_OFF_RULES = new Set([
   "max-params",
   "max-lines",
 ]);
+const NON_WEAKENING_NO_UNUSED_VARS: Readonly<Record<string, ReadonlySet<unknown>>> = {
+  vars: new Set(["all"]),
+  args: new Set(["all", "after-used"]),
+  caughtErrors: new Set(["all"]),
+  ignoreRestSiblings: new Set([false]),
+  ignoreClassWithStaticInitBlock: new Set([false]),
+  ignoreUsingDeclarations: new Set([false]),
+  reportUsedIgnorePattern: new Set([true, false]),
+};
 const categoryEnabledRules = loadCategoryEnabledRules();
 
 const lintConfig = readLintConfig(lintConfigPath);
@@ -343,13 +352,29 @@ function isBaselineManagedRule(rule: string): boolean {
   return rule in sourceProfiles.requiredLintRules || normalized in sourceProfiles.requiredLintRules;
 }
 
+function isNonWeakeningCategoryOptions(rule: string, options: readonly unknown[]): boolean {
+  if (options.length === 0) {
+    return true;
+  }
+  if (options.length !== 1 || !isRecord(options[0])) {
+    return false;
+  }
+  const entries = Object.entries(options[0]);
+  if (entries.length === 0) {
+    return true;
+  }
+  const normalized = rule.startsWith("eslint/") ? rule.slice("eslint/".length) : rule;
+  if (normalized !== "no-unused-vars") {
+    return false;
+  }
+  return entries.every(([key, value]) => NON_WEAKENING_NO_UNUSED_VARS[key]?.has(value) === true);
+}
+
 function hasDisallowedCategoryOptions(rule: string, entry: unknown): boolean {
-  return (
-    categoryEnabledRules.has(rule) &&
-    !isBaselineManagedRule(rule) &&
-    Array.isArray(entry) &&
-    entry.length > 1
-  );
+  if (!categoryEnabledRules.has(rule) || isBaselineManagedRule(rule) || !Array.isArray(entry)) {
+    return false;
+  }
+  return !isNonWeakeningCategoryOptions(rule, entry.slice(1));
 }
 
 function checkNoDisallowedWeakening(

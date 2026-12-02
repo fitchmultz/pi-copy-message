@@ -391,8 +391,17 @@ nodeTest("check-policy permits stricter local rules without acting as a ceiling"
     symlinkSync(join(repo, "scripts"), join(scratch, "scripts"), "dir");
     const stricter = structuredClone(readLintConfig());
     assert.ok(isRecord(stricter.rules));
+    assert.ok(Array.isArray(stricter.overrides));
     stricter.rules["max-params"] = ["error", { max: 3 }];
     stricter.rules["no-console"] = "error";
+    stricter.rules["no-unused-vars"] = ["error", { args: "all" }];
+    stricter.overrides.push({
+      files: ["scripts/**/*.ts"],
+      rules: {
+        "no-unused-vars": ["error", { args: "all" }],
+        "eslint/no-unused-vars": ["error", {}],
+      },
+    });
     const configPath = join(scratch, "stricter.json");
     writeFileSync(configPath, JSON.stringify(stricter));
     const result = runNode(["scripts/check-policy.ts", "--lint-config", configPath]);
