@@ -36,7 +36,8 @@ exceptions are recorded in [quality-exceptions.md](quality-exceptions.md).
   Section 9.5 limit below. It also registers `scripts/oxlint-suppressions-plugin.mjs` via
   `jsPlugins` (`repo-policy/no-disables`), using `context.sourceCode.getDisableDirectives()` to
   reject all lint suppression directives natively during `oxlint`, while `typescript/ban-ts-comment`
-  rejects `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck`.
+  rejects `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` in TypeScript files and
+  `repo-policy/no-disables` rejects them in checked JavaScript files.
 - Formatter configuration: `.oxfmtrc.json` — v5.8 Section 7.1 baseline (`sortPackageJson: true`).
 - Acceptance entry points: `npm run check` and `npm run check:compat`, both implemented by
   `scripts/run-gates.ts`. Gates run independently — every one runs and every failure counts — and the

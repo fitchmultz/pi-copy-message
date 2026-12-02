@@ -6,6 +6,8 @@
 
 const policyRule = "repo-policy/no-disables";
 const unsuppressableTargets = new Set([policyRule, "repo-policy", "*"]);
+const jsFilePattern = /\.[cm]?jsx?$/iu;
+const tsSuppressionComment = /(?:^|\r?\n)[\s/*]*@ts-(?:ignore|nocheck|expect-error)/u;
 
 /**
  * @param {OxlintContext} context
@@ -40,6 +42,25 @@ function checkDirective(context, directive) {
   });
 }
 
+/**
+ * Oxlint's `typescript/ban-ts-comment` skips JS/MJS/CJS files even when checked via `checkJs`.
+ * @param {OxlintContext} context
+ */
+function checkJsTsComments(context) {
+  if (!jsFilePattern.test(context.filename)) {
+    return;
+  }
+  for (const comment of context.sourceCode.getAllComments()) {
+    if (tsSuppressionComment.test(comment.value)) {
+      context.report({
+        node: comment,
+        message:
+          "TypeScript suppression comments (@ts-ignore, @ts-nocheck, @ts-expect-error) are forbidden in checked JS files.",
+      });
+    }
+  }
+}
+
 /** @type {{ meta: { name: string }; rules: Record<string, OxlintRule> }} */
 const plugin = {
   meta: { name: "repo-policy" },
@@ -55,6 +76,7 @@ const plugin = {
             for (const directive of directives) {
               checkDirective(context, directive);
             }
+            checkJsTsComments(context);
           },
         };
       },
