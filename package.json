@@ -1,6 +1,6 @@
 {
   "name": "pi-copy-message",
-  "version": "4.0.16",
+  "version": "4.0.17",
   "description": "Pi extension with a searchable TUI picker for copying raw session messages",
   "keywords": [
     "clipboard",

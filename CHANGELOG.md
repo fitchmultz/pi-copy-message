@@ -2,7 +2,27 @@
 
 ## Unreleased
 
+## 4.0.17 - 2026-12-02
+
+<!-- npm-release:unreleased:start -->
+
 - Require Pi 1.7.0 or later (PEA-240).
+
+<!-- npm-release:unreleased:end -->
+
+- ci: refresh the shared automation pin to 1f78bd6 (PEA-225) (#80) ([4f6a7db](https://github.com/fitchmultz/pi-copy-message/commit/4f6a7dba3c150e6a66fe44538a09f21e30fe4db1))
+
+### What's Changed
+
+- ci: refresh the shared automation pin to 1f78bd6 (PEA-225) by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/80
+- ci: pin shared automation to 788061a and wire RELEASE_APP_PRIVATE_KEY by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/81
+- docs(agents): remove stale live-runtime activation hold from AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/82
+- chore: enforce 2-day npm min-release-age cooldown by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/83
+- chore: raise Pi floor to 1.6.1 (PEA-238) by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/84
+- chore: raise Pi floor to 1.7.0 (PEA-240) by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/85
+- chore: upgrade to Strict Oxlint and Oxfmt Engineering Standard v5.8 by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/86
+
+**Full Changelog**: https://github.com/fitchmultz/pi-copy-message/compare/v4.0.16...v4.0.17
 
 ## 4.0.16 - 2026-11-20
 
