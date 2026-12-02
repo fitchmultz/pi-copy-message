@@ -129,10 +129,12 @@ nodeTest("check-policy rejects weakened override options and production rule rel
         "typescript/strict-boolean-expressions": "off",
         "repo-policy/no-disables": "off",
         "no-unused-vars": "off",
+        "eslint/no-unused-vars": ["error", { args: "none" }],
       },
     });
     assert.ok(isRecord(config.rules));
     config.rules["no-unused-vars"] = "off";
+    config.rules["eslint/no-unused-vars"] = ["error", { args: "none" }];
 
     const configPath = join(scratch, ".oxlintrc.json");
     writeFileSync(configPath, JSON.stringify(config));
@@ -155,6 +157,14 @@ nodeTest("check-policy rejects weakened override options and production rule rel
     assert.match(
       result.output,
       /FAIL .*\(override\): rule no-unused-vars cannot be disabled or downgraded/,
+    );
+    assert.match(
+      result.output,
+      /FAIL .*\(root\): category-enabled rule eslint\/no-unused-vars cannot override default options/,
+    );
+    assert.match(
+      result.output,
+      /FAIL .*\(override\): category-enabled rule eslint\/no-unused-vars cannot override default options/,
     );
   } finally {
     rmSync(scratch, { recursive: true, force: true });

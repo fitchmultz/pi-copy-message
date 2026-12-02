@@ -53,6 +53,7 @@ const DECLARATION_ALLOWED_OFF_RULES = new Set([
   "max-params",
   "max-lines",
 ]);
+const categoryEnabledRules = loadCategoryEnabledRules();
 
 const lintConfig = readLintConfig(lintConfigPath);
 const formatConfig = readJson(formatConfigPath);
@@ -290,6 +291,67 @@ function isOffSeverity(entry: unknown): boolean {
   return severity === "off" || severity === 0;
 }
 
+function recordCategoryRule(
+  item: unknown,
+  activePlugins: ReadonlySet<string>,
+  activeCategories: ReadonlySet<string>,
+  rules: Set<string>,
+): void {
+  if (!isRecord(item)) {
+    return;
+  }
+  const { scope, value, category } = item;
+  if (typeof scope !== "string" || typeof value !== "string" || typeof category !== "string") {
+    return;
+  }
+  if (!activePlugins.has(scope) || !activeCategories.has(category)) {
+    return;
+  }
+  rules.add(`${scope}/${value}`);
+  if (scope === "eslint") {
+    rules.add(value);
+  }
+}
+
+function loadCategoryEnabledRules(): ReadonlySet<string> {
+  const bin = join(repo, "node_modules", ".bin", "oxlint");
+  const run = spawnSync(bin, ["--rules", "--format=json"], {
+    cwd: repo,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (run.status !== 0) {
+    problems.push(`oxlint --rules --format=json failed (status ${run.status ?? "signal"})`);
+    return new Set();
+  }
+  const parsed: unknown = JSON.parse(run.stdout);
+  if (!Array.isArray(parsed)) {
+    problems.push("oxlint --rules --format=json did not return a rule array");
+    return new Set();
+  }
+  const activePlugins = new Set<string>(sourceProfiles.basePlugins);
+  const activeCategories = new Set<string>(sourceProfiles.requiredCategories);
+  const rules = new Set<string>();
+  for (const item of parsed) {
+    recordCategoryRule(item, activePlugins, activeCategories, rules);
+  }
+  return rules;
+}
+
+function isBaselineManagedRule(rule: string): boolean {
+  const normalized = rule.startsWith("eslint/") ? rule.slice("eslint/".length) : rule;
+  return rule in sourceProfiles.requiredLintRules || normalized in sourceProfiles.requiredLintRules;
+}
+
+function hasDisallowedCategoryOptions(rule: string, entry: unknown): boolean {
+  return (
+    categoryEnabledRules.has(rule) &&
+    !isBaselineManagedRule(rule) &&
+    Array.isArray(entry) &&
+    entry.length > 1
+  );
+}
+
 function checkNoDisallowedWeakening(
   rules: Record<string, unknown>,
   scope: string,
@@ -297,6 +359,11 @@ function checkNoDisallowedWeakening(
 ): void {
   for (const [rule, entry] of Object.entries(rules)) {
     if (isErrorSeverity(entry)) {
+      if (hasDisallowedCategoryOptions(rule, entry)) {
+        problems.push(
+          `${lintConfigPath} (${scope}): category-enabled rule ${rule} cannot override default options without a recorded baseline`,
+        );
+      }
       continue;
     }
     if (isOffSeverity(entry) && (ALLOWED_ROOT_OFF_RULES.has(rule) || extraAllowedOff.has(rule))) {
