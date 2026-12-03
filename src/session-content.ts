@@ -103,7 +103,7 @@ function savedForkBoundary(entry: { type?: string | undefined }): boolean {
 
 function messageEntry(entry: SessionRecord, message: SessionMessage): CopyableMessage | undefined {
   const role = stringField(message.role) ?? "message";
-  if (role === "custom" && message.display !== true) {
+  if (role === "system" || (role === "custom" && message.display !== true)) {
     return undefined;
   }
   return copyableFrom(entry, role, textFromMessage(message));
@@ -212,7 +212,7 @@ export function collectProjectedMessages(ctx: ExtensionCommandContext): Copyable
         return [sourceEntry];
       }
       return messages
-        .filter((message) => !(sourceEntry.type === "compaction" && message.role === "system"))
+        .filter((message) => message.role !== "system")
         .map((message) => Object.assign({}, sourceEntry, { type: "message", message }));
     });
   return collectCopyableMessages({ sessionManager: { getBranch: () => entries } });
@@ -262,6 +262,9 @@ export interface MessageVisibility {
 }
 
 function isVisibleMessage(message: CopyableMessage, visibility: MessageVisibility): boolean {
+  if (message.role === "system") {
+    return false;
+  }
   if (isToolMessage(message)) {
     return visibility.showTools;
   }
@@ -320,7 +323,10 @@ export function defaultVisibleMessages(messages: CopyableMessage[]): CopyableMes
 }
 
 export function latestDefaultMessage(messages: CopyableMessage[]): CopyableMessage | undefined {
-  return defaultVisibleMessages(messages).at(-1) ?? messages.at(-1);
+  return (
+    defaultVisibleMessages(messages).at(-1) ??
+    messages.findLast((message) => message.role !== "system")
+  );
 }
 
 export function messageByDefaultNumber(
