@@ -2,8 +2,23 @@
 
 ## Unreleased
 
+## 4.0.18 - 2026-12-03
+
+<!-- npm-release:unreleased:start -->
+
 - Require Pi 1.8.0 or later (PEA-241).
 - Use Shift+Backspace to delete a character in picker search.
+
+<!-- npm-release:unreleased:end -->
+
+- fix(policy): ban [USER_0]* suppression comments in checked JS files (#87) ([01a33b6](https://github.com/fitchmultz/pi-copy-message/commit/01a33b6d33019fb0b113802749fa69d9035f0cd6))
+
+### What's Changed
+
+- fix(policy): ban @ts-* suppression comments in checked JS files by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/87
+- Use Pi 1.8.0 key decoding (PEA-241) by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/88
+
+**Full Changelog**: https://github.com/fitchmultz/pi-copy-message/compare/v4.0.17...v4.0.18
 
 ## 4.0.17 - 2026-12-02
 
