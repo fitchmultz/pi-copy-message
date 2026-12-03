@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 4.0.19 - 2026-12-03
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- fix: exclude role:'system' entries from copyable and projected messages (PCM-201) (#89) ([07a1457](https://github.com/fitchmultz/pi-copy-message/commit/07a14579234d48c6b9a455753a82a4e59f685699))
+
+### What's Changed
+
+- fix: exclude role:system entries from copyable and projected messages (PCM-201) by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/89
+
+**Full Changelog**: https://github.com/fitchmultz/pi-copy-message/compare/v4.0.18...v4.0.19
+
 ## 4.0.18 - 2026-12-03
 
 <!-- npm-release:unreleased:start -->
