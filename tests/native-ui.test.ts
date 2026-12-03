@@ -310,6 +310,15 @@ nodeTest(
       });
       const manager = runtime.session.sessionManager;
       manager.appendMessage({
+        role: "system",
+        content: "Internal forced system prompt",
+        timestamp: Date.now(),
+      });
+      await runtime.session.prompt("/copy-message latest");
+      assert.equal(clipboard().text, undefined);
+      assert.equal(lastNote().type, "warning");
+      assert.match(lastNote().text, /No copyable messages found/);
+      manager.appendMessage({
         role: "user",
         content: "Stored user 界🙂\nsecond line\n",
         timestamp: Date.now(),

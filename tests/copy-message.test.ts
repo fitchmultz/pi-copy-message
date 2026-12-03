@@ -17,6 +17,7 @@ import { safeDisplayText } from "../src/display-text.ts";
 import type { CopyMessageTheme, PickerKeybindings } from "../src/picker-view.ts";
 import {
   collectCopyableMessages,
+  collectProjectedMessages,
   defaultVisibleMessages,
   getMostRecentUserMessage,
   latestDefaultMessage,
@@ -244,6 +245,12 @@ nodeTest("argument completions", () => {
 const mixedBranch = {
   sessionManager: {
     getBranch: () => [
+      {
+        type: "message",
+        id: "s0",
+        timestamp: "2026-06-06T23:59:00.000Z",
+        message: { role: "system", content: "internal system prompt" },
+      },
       {
         type: "message",
         id: "u0",
@@ -1079,3 +1086,88 @@ nodeTest("copy-message warns when the branch is empty or mode is non-interactive
     },
   ]);
 });
+
+nodeTest(
+  "excludes role:'system' entries from copyable, projected, numbered, picker, and latest selectors",
+  async () => {
+    const systemEntry = {
+      type: "message",
+      id: "sys0",
+      timestamp: "2026-06-07T00:00:00.000Z",
+      message: { role: "system", content: "Confidential SYSTEM.md prompt" },
+    };
+    const userEntry = {
+      type: "message",
+      id: "u1",
+      timestamp: "2026-06-07T00:01:00.000Z",
+      message: { role: "user", content: "First user prompt" },
+    };
+    const notices: Array<{ message: string; type?: string | undefined }> = [];
+    const createProjectedCtx = (entries: Array<{ sourceEntry: unknown; messages: unknown[] }>) => {
+      const branch = entries.map((entry) => entry.sourceEntry);
+      const candidate: unknown = {
+        mode: "tui",
+        sessionManager: {
+          getBranch: () => branch,
+          buildSessionProjection: () => ({ entries }),
+        },
+        ui: {
+          notify: (message: string, type?: string) => {
+            notices.push({ message, type });
+          },
+          custom: () => assert.fail("Picker UI must not open for selector commands"),
+        },
+      };
+      assert.ok(isCommandContext(candidate));
+      return candidate;
+    };
+
+    const systemOnlyCtx = createProjectedCtx([
+      { sourceEntry: systemEntry, messages: [systemEntry.message] },
+    ]);
+    assert.deepEqual(collectCopyableMessages(systemOnlyCtx), []);
+    assert.deepEqual(collectProjectedMessages(systemOnlyCtx), []);
+
+    const handler = captureRegisteredCommands().get("copy-message")?.handler;
+    assert.ok(handler !== undefined);
+    await handler("latest", systemOnlyCtx);
+    assert.deepEqual(notices, [
+      { message: "No copyable messages found in the current branch", type: "warning" },
+    ]);
+
+    const withUserCtx = createProjectedCtx([
+      { sourceEntry: systemEntry, messages: [systemEntry.message] },
+      { sourceEntry: userEntry, messages: [userEntry.message] },
+    ]);
+    const copyable = collectCopyableMessages(withUserCtx);
+    const projected = collectProjectedMessages(withUserCtx);
+    assert.deepEqual(
+      copyable.map((message) => message.id),
+      ["u1"],
+    );
+    assert.deepEqual(
+      projected.map((message) => message.id),
+      ["u1"],
+    );
+    assert.equal(messageByDefaultNumber(copyable, 1)?.id, "u1");
+    assert.equal(latestDefaultMessage(projected)?.id, "u1");
+
+    const directMessages = [
+      copyableMessage("sys0", "system", "Confidential SYSTEM.md prompt", 0),
+      copyableMessage("u1", "user", "First user prompt", 1),
+    ];
+    assert.deepEqual(
+      defaultVisibleMessages(directMessages).map((message) => message.id),
+      ["u1"],
+    );
+    assert.equal(messageByDefaultNumber(directMessages, 1)?.id, "u1");
+    assert.equal(
+      latestDefaultMessage([copyableMessage("sys0", "system", "System only", 0)]),
+      undefined,
+    );
+    assert.deepEqual(
+      new CopyMessagePickerState(directMessages).visibleMessages.map((message) => message.id),
+      ["u1"],
+    );
+  },
+);
