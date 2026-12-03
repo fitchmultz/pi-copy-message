@@ -4,6 +4,8 @@
 
 Pi's built-in Ctrl+X copies the latest assistant response. This extension adds searchable history, other roles, metadata, and direct selectors. It supersedes [pi-copy-user-message](https://github.com/fitchmultz/pi-copy-user-message), which only copied the most recent user message.
 
+Requires Pi 1.8.0 or later.
+
 ## Commands and copy format
 
 `/copy-message` opens the picker. `/copy-user` directly copies the most recent user message with nonblank text.
@@ -83,4 +85,4 @@ Native clipboard reads are preferred where available on Apple Silicon macOS. Pla
 
 On Termux, a completed write with unavailable readback reports "Sent … to terminal clipboard; paste to verify" as information, not a warning. OSC 52 writes and Termux:API reads are separate capabilities. The optional Termux:API app is not required for Termux Fold to receive OSC 52 writes. Matching readback still reports "Copied"; empty or mismatched readback still warns. Unavailable readback on other platforms warns.
 
-Android/Termux writes use the selected Pi host's normal fallback chain. The maintained fork supports OSC 52 when native clipboard commands are unavailable; official Pi 1.7.0 requires a working clipboard command in a local Termux session. Keep Termux visible during a terminal clipboard write. Use Termux's **Paste** action to check delivery, rather than an Android keyboard's cached clipboard suggestion.
+Android/Termux writes use the selected Pi host's normal fallback chain. The maintained fork supports OSC 52 when native clipboard commands are unavailable; official Pi 1.8.0 requires a working clipboard command in a local Termux session. Keep Termux visible during a terminal clipboard write. Use Termux's **Paste** action to check delivery, rather than an Android keyboard's cached clipboard suggestion.

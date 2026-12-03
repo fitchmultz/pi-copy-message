@@ -165,6 +165,28 @@ nodeTest("bracketed paste extends search without submitting", () => {
   assert.equal(state.search, "invoice 123");
 });
 
+nodeTest(
+  "search decodes shifted Kitty and modifyOtherKeys input without inserting controls",
+  () => {
+    const state = new CopyMessagePickerState([
+      copyableMessage("a0", "assistant", "Invoice: sent", 0),
+      copyableMessage("a1", "assistant", "Unrelated answer", 1),
+    ]);
+
+    assert.equal(state.handleInput("\x1b[105:73;2u"), "render"); // Kitty Shift+I
+    press(state, "nvoice");
+    assert.equal(state.handleInput("\x1b[27;2;58~"), "render"); // xterm Shift+:
+    assert.equal(state.handleInput("\x1b[32u"), "render");
+    assert.equal(state.handleInput("\x1b[120;5u"), "none"); // Ctrl+X
+    assert.equal(state.search, "Invoice: ");
+    assert.equal(state.selectedCopyText(), "Invoice: sent");
+    assert.equal(state.handleInput("\x1b[127u"), "render");
+    assert.equal(state.search, "Invoice:");
+    assert.equal(state.handleInput("\x1b[127;2u"), "render"); // Kitty Shift+Backspace
+    assert.equal(state.search, "Invoice");
+  },
+);
+
 const registrations = captureRegisteredCommands();
 nodeTest("backspace deletes whole graphemes and restores selection", () => {
   // Backspace removes a whole visible character and restores the unfiltered selection.

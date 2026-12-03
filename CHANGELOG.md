@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use Shift+Backspace to delete a character in picker search.
+
 ## 4.0.17 - 2026-12-02
 
 <!-- npm-release:unreleased:start -->
