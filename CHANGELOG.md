@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Require Pi 1.8.0 or later (PEA-241).
 - Use Shift+Backspace to delete a character in picker search.
 
 ## 4.0.17 - 2026-12-02
