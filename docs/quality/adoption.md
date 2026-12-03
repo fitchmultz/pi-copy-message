@@ -14,7 +14,7 @@ exceptions are recorded in [quality-exceptions.md](quality-exceptions.md).
 
 - Node.js `>=24.22.3 <25 || >=26.13.1` (`.nvmrc` pins 24.22.3); `package.json` pins `npm@12.2.1` as the package manager.
 - Install uses the public npm registry only, and the lockfile reflects it.
-- Pi runtime targets: official `@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui` 1.7.0
+- Pi runtime targets: official `@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui` 1.8.0
   (dev dependencies) and the maintained Pi fork (`main`).
 
 ## Installed tool versions

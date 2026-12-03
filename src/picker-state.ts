@@ -1,5 +1,5 @@
 import {
-  decodeKittyPrintable,
+  decodePrintableKey,
   matchesKey,
   truncateToWidth,
   type TuiMode,
@@ -214,11 +214,11 @@ export class CopyMessagePickerState {
   }
 
   private searchEditing(data: string): RuleResult {
-    if (matchesKey(data, "backspace") || data === "\x7f") {
+    if (matchesKey(data, "backspace") || matchesKey(data, "shift+backspace") || data === "\x7f") {
       this.setSearch(splitGraphemes(this.search).slice(0, -1).join(""));
       return "render";
     }
-    const printable = decodeKittyPrintable(data) ?? data;
+    const printable = decodePrintableKey(data) ?? data;
     if (isPrintableSearchInput(printable)) {
       this.setSearch(this.search + printable);
       return "render";
