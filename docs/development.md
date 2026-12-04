@@ -26,7 +26,7 @@ npm run policy:check  # configuration, allowance, tool floors, coverage, plugin 
 
 ## Local checks
 
-Requires Node.js `>=24.22.3 <25 || >=26.13.1`; `.nvmrc` pins Node 24.22.3. The npm version is declared in `package.json`.
+Requires Node.js `>=24.22.3 <25 || >=26.13.1`. The npm version is declared in `package.json`.
 
 ```bash
 npm ci
