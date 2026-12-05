@@ -1,5 +1,7 @@
 # pi-copy-message
 
+> **Archived:** Active maintenance moved into [fitchmultz/pi-fitch-kit](https://github.com/fitchmultz/pi-fitch-kit). Existing npm releases remain published.
+
 Copy message text from a [Pi](https://github.com/earendil-works/pi-mono) session with a searchable picker. The copied text keeps the original code, spaces, and line breaks.
 
 ![Flow from the /copy-message command through message search and selection to the clipboard.](.github/readme/copy-flow.png)
