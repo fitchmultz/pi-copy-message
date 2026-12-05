@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 4.0.20 - 2026-12-05
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- ci: standardize fleet automation refs and Node tooling (#90) ([d5ab117](https://github.com/fitchmultz/pi-copy-message/commit/d5ab1174c6319345348ac2a6f6ecd55f40691eae))
+
+### What's Changed
+
+- ci: standardize fleet automation refs and Node tooling by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/90
+- docs: add archive notice by @fitchmultz in https://github.com/fitchmultz/pi-copy-message/pull/91
+
+**Full Changelog**: https://github.com/fitchmultz/pi-copy-message/compare/v4.0.19...v4.0.20
+
 ## 4.0.19 - 2026-12-03
 
 <!-- npm-release:unreleased:start -->
